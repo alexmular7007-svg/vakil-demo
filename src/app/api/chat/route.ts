@@ -11,7 +11,7 @@ import { planContext } from "@/lib/ai/context";
 import { AiProviderError, FairUseLimitError, isAbortedError } from "@/lib/ai/errors";
 import { AiUnavailableError, generateCompletion, streamCompletion, type ChatTurn, type CompletionResult } from "@/lib/ai/gateway";
 import { buildSystemPrompt, TITLE_PROMPT } from "@/lib/ai/prompts";
-import { matterNote, retrieveSources } from "@/lib/ai/retrieval";
+import { matterNote, retrievalQuery, retrieveSources } from "@/lib/ai/retrieval";
 import { verifyCitations, type Citation } from "@/lib/ai/citations";
 import { logAiError } from "@/lib/ai/safe-log";
 import { sanitizeInline } from "@/lib/ai/untrusted";
@@ -122,7 +122,10 @@ export async function POST(req: Request) {
         rows.forEach((r) => docIds.add(r.id));
       }
 
-      const sources = await retrieveSources(tx, { question: body.message, documentIds: [...docIds] });
+      // History is newest first and does not hold this message yet.
+      const previousQuestion = history.find((m) => m.role === "user");
+      const previousText = ((previousQuestion?.parts as { type: string; text?: string }[] | undefined) ?? []).map((p) => p.text ?? "").join("");
+      const sources = await retrieveSources(tx, { question: retrievalQuery(body.message, previousText), documentIds: [...docIds] });
 
       const userMessageId = randomUUID();
       await tx.insert(messages).values({

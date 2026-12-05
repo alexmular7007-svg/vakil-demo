@@ -17,27 +17,36 @@ const kinds: Record<Notice["kind"], { icon: React.ComponentType<{ className?: st
   update: { icon: Newspaper, tone: "navy" },
 };
 
+// The shell renders two bells (tablet/desktop top bar and phone top bar; one is
+// hidden by CSS). Both share one request: each fetch runs four database
+// transactions, and doubling them on every page load competed with the page itself.
+const SHARE_MS = 30_000;
+let shared: { at: number; promise: Promise<Notice[] | null> } | null = null;
+
+function fetchNotices(force: boolean): Promise<Notice[] | null> {
+  if (!force && shared && Date.now() - shared.at < SHARE_MS) return shared.promise;
+  const promise = fetch("/api/notifications")
+    .then((r) => (r.ok ? (r.json() as Promise<{ notices: Notice[] }>) : null))
+    .then((d) => d?.notices ?? null)
+    .catch(() => null); // offline: keep what we have
+  shared = { at: Date.now(), promise };
+  return promise;
+}
+
 export function NotificationsBell() {
   const [notices, setNotices] = useState<Notice[] | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/notifications");
-      if (res.ok) setNotices(((await res.json()) as { notices: Notice[] }).notices);
-    } catch {
-      /* offline: keep what we have */
-    }
+    const fresh = await fetchNotices(true);
+    if (fresh) setNotices(fresh);
   }, []);
 
   useEffect(() => {
-    // Fetch once on mount; the panel refreshes on every open.
+    // Fetch once on mount (shared with the other bell); the panel refreshes on every open.
     let live = true;
-    fetch("/api/notifications")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { notices: Notice[] } | null) => {
-        if (live && d) setNotices(d.notices);
-      })
-      .catch(() => {});
+    void fetchNotices(false).then((d) => {
+      if (live && d) setNotices(d);
+    });
     return () => {
       live = false;
     };

@@ -94,6 +94,13 @@ type Activity = {
 
 async function DashboardPageContent() {
   const user = await requireUser("/app");
+  // Everything below is started together: run one after another, the board took
+  // three database round trips in sequence before it could show anything.
+  const boardP = Promise.all([getDiaryBoard(user.id), getFeeSummary(user.id), getUpdatesAccess(user)]);
+  const latestP = latestUpdates(4);
+  // Read only when the user has access; until then a failure must not go unhandled.
+  boardP.catch(() => {});
+  latestP.catch(() => {});
   const data = await withUser(user.id, async (tx) => {
     const [recentChats, recentDrafts, recentEnvelopes, recentDocs, consentRows, [pendingSign]] = await Promise.all([
       tx.select({ id: chats.id, title: chats.title, updatedAt: chats.updatedAt }).from(chats).orderBy(desc(chats.updatedAt)).limit(4),
@@ -118,8 +125,8 @@ async function DashboardPageContent() {
 
   if (!data.hasConsent) return <ConsentGate name={user.name} />;
 
-  const [board, fees, updatesAccess] = await Promise.all([getDiaryBoard(user.id), getFeeSummary(user.id), getUpdatesAccess(user)]);
-  const updates = hasUpdatesAccess(updatesAccess) ? await latestUpdates(4) : [];
+  const [board, fees, updatesAccess] = await boardP;
+  const updates = hasUpdatesAccess(updatesAccess) ? await latestP : [];
   const today = todayIST();
   const listed = board.today.filter((h) => h.status !== "cancelled");
   const nextUp = listed.find((h) => h.status === "scheduled") ?? board.upcoming[0] ?? null;

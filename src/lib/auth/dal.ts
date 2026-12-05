@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { auth } from "./server";
 import { can, toRole, type Permission, type Role } from "./permissions";
 
@@ -20,8 +21,18 @@ export type CurrentUser = {
   image: string | null;
 };
 
-/** Verified session for this request (signature and expiry checked by Better Auth). */
+/**
+ * Verified session for this request (signature and expiry checked by Better Auth).
+ *
+ * connection() first: with Partial Prefetching every visible <Link> prefetches its
+ * route's App Shell, and a shell that reads cookies would include the signed-in
+ * user's data. That ran each sidebar page's session lookup and database queries on
+ * every page load (about 14 extra server renders per view), which slowed the real
+ * request and made pages hang until refreshed. connection() stops prefetches here,
+ * so they carry only the static shell and skeleton; real requests continue at once.
+ */
 export const getSession = cache(async () => {
+  await connection();
   return auth.api.getSession({ headers: await headers() });
 });
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
+import { normaliseLegalQuery } from "@/lib/corpus/query";
 import { db } from "@/lib/db";
 import { judgmentParas, judgments } from "@/lib/db/schema";
 import { HL_END, HL_START } from "@/lib/corpus/search";
@@ -127,7 +128,8 @@ export type JudgmentCandidate = ParaCandidate & { judgment: JudgmentMeta };
  */
 export async function judgmentCandidates(question: string, opts?: { max?: number }): Promise<{ candidates: JudgmentCandidate[]; terms: string[] }> {
   const q = question.slice(0, 1000);
-  const terms = significantTerms(q);
+  // Hinglish mapped and filler dropped, so "498A mein jamanat" searches "498a bail".
+  const terms = significantTerms(normaliseLegalQuery(q));
   const orq = orTsQuery(terms);
   const tsOr = orq ? sql`to_tsquery('english', ${orq})` : null;
   const tsAll = sql`websearch_to_tsquery('english', ${q.slice(0, 500)})`;
