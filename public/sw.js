@@ -5,7 +5,7 @@
  * cached. Signed-in workspace pages are never stored, so nothing private stays
  * on a shared device; offline, they fall back to /offline.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `vaakil-shell-${VERSION}`;
 const PAGES = `vaakil-pages-${VERSION}`;
 const OFFLINE_URL = "/offline";

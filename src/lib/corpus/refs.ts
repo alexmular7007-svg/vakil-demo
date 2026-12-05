@@ -45,9 +45,14 @@ export function parseSectionRefs(query: string, maxRefs = 5): SectionRef[] {
     let best: { actId: ActId; d: number } | null = null;
     for (const a of mentions) {
       const gap = a.start >= end ? q.slice(end, a.start) : q.slice(a.end, start);
-      if (gap.length > 24 || /[;]/.test(gap)) continue;
-      // Only filler words between the number and the act name.
-      if (!/^[\s,.:\-–]*(?:(?:of|the|under|u\/s|section|sec\.?|s\.)\s*)*[\s,.:\-–]*$/i.test(gap)) continue;
+      if (gap.length > 36 || /[;]/.test(gap)) continue;
+      // Only filler words, section/conjunction separators, or sibling section numbers between the number and the act name.
+      if (
+        !/^[\s,.:\-–/&]*(?:(?:of|the|in|on|under|u\/s|u\/ss|section|sections|sec\.?|secs?\.?|s\.|ss\.|and|or|mein|me|mai|main|ki|ke|ka|par|pe|dhara|dhaara|\d{1,3}[A-Za-z]{0,3}(?:\(\d+[a-zA-Z]?\))?)\s*[\s,.:\-–/&]*)*$/i.test(
+          gap,
+        )
+      )
+        continue;
       const d = gap.length + (a.start >= end ? 0 : 1);
       if (!best || d < best.d) best = { actId: a.actId, d };
     }

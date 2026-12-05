@@ -31,6 +31,15 @@ describe("parseSectionRefs", () => {
 
   it("applies one act name to a list of numbers", () => {
     expect(refs("sections 302 and 307 IPC")).toEqual(["IPC:302", "IPC:307"]);
+    expect(refs("302/34 IPC")).toEqual(["IPC:302", "IPC:34"]);
+    expect(refs("498A/406 IPC")).toEqual(["IPC:498A", "IPC:406"]);
+    expect(refs("438/439 CrPC")).toEqual(["CRPC:438", "CRPC:439"]);
+  });
+
+  it("handles 'in' and Hinglish prepositions between section and act", () => {
+    expect(refs("what is 302 in IPC")).toEqual(["IPC:302"]);
+    expect(refs("IPC mein 420")).toEqual(["IPC:420"]);
+    expect(refs("CrPC me 125")).toEqual(["CRPC:125"]);
   });
 
   it("ignores years, ordinals and ordinary numbers in sentences", () => {

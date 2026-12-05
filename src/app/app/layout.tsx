@@ -46,7 +46,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <AppShell
       userSlot={
-        <Suspense fallback={<Skeleton className="size-9 rounded-full" />}>
+        <Suspense fallback={<Skeleton className="size-9 rounded-full xl:h-10 xl:w-40 xl:rounded-md" />}>
           <UserSlot />
         </Suspense>
       }
