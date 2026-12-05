@@ -1,8 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { acts, codeMap, sections } from "@/lib/db/schema";
 import { ACT_INFO, actBySlug, isActId, normaliseActId, pairFor, type ActId } from "./acts";
+import { requiredCoverage } from "@/lib/judgments/cite";
+import { analyseStatuteQuery } from "./query";
 import { isPureReference, parseSectionRefs } from "./refs";
 import { NEW_CODES_COMMENCEMENT as COMMENCEMENT, governingCode, parseIndianDate, type GoverningResult } from "./rules";
 
@@ -76,45 +78,76 @@ function resolveActs(list?: string[]): ActId[] | null {
   return ids.length ? [...new Set(ids)] : null;
 }
 
-/**
- * Full-text search with highlight markers, used by the research UI. Direct references
- * ("s. 103 BNS", "BNSS 480", "498A") are resolved first and returned at the top.
- */
-export async function searchStatutesMarked(query: string, opts?: { acts?: string[]; limit?: number }): Promise<StatuteHitWithMarks[]> {
-  const q = query.trim().slice(0, MAX_QUERY);
-  if (!q) return [];
-  const limit = Math.min(Math.max(opts?.limit ?? 20, 1), 50);
-  const actFilter = resolveActs(opts?.acts);
+type SectionRow = { actId: string; actTitle: string; sectionNo: string; heading: string; text: string };
 
-  const results: StatuteHitWithMarks[] = [];
-  const seen = new Set<string>();
-
-  // 1. Exact references.
-  const refs = parseSectionRefs(q);
-  for (const ref of refs) {
-    const scope = ref.actId ? [ref.actId] : actFilter;
-    if (ref.actId && actFilter && !actFilter.includes(ref.actId)) continue;
-    const rows = await db
-      .select({ actId: sections.actId, actTitle: acts.title, sectionNo: sections.sectionNo, heading: sections.heading, text: sections.text, sortKey: sections.sortKey })
-      .from(sections)
-      .innerJoin(acts, eq(acts.id, sections.actId))
-      .where(and(eq(sections.sectionNo, ref.sectionNo), scope ? inArray(sections.actId, scope) : undefined))
-      .orderBy(asc(sections.actId))
-      .limit(10);
-    for (const r of rows) {
-      const key = `${r.actId}:${r.sectionNo}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const snippet = excerpt(r.text);
-      results.push({ actId: r.actId, actTitle: r.actTitle, sectionNo: r.sectionNo, heading: r.heading, text: r.text, snippet, snippetMarked: snippet, score: 1000, exact: true });
-    }
-  }
-  if (refs.length && isPureReference(q)) return results.slice(0, limit);
-
-  // 2. Full-text search (English configuration; headings weigh extra).
-  const tsq = sql`websearch_to_tsquery('english', ${q})`;
-  const score = sql<number>`(ts_rank(${sections.tsv}, ${tsq}) + case when to_tsvector('english', ${sections.heading}) @@ ${tsq} then 0.5 else 0 end)::float8`;
+async function loadSections(keys: { actId: string; sectionNo: string }[]): Promise<SectionRow[]> {
+  if (!keys.length) return [];
   const rows = await db
+    .select({ actId: sections.actId, actTitle: acts.title, sectionNo: sections.sectionNo, heading: sections.heading, text: sections.text })
+    .from(sections)
+    .innerJoin(acts, eq(acts.id, sections.actId))
+    .where(or(...keys.map((k) => and(eq(sections.actId, k.actId), eq(sections.sectionNo, k.sectionNo)))));
+  // Back in the order asked for.
+  return keys.flatMap((k) => rows.filter((r) => r.actId === k.actId && r.sectionNo === k.sectionNo));
+}
+
+/**
+ * The same provisions in the other code of an old/new pair (IPC 302 ↔ BNS 103,
+ * CrPC 438 ↔ BNSS 482), from the official correspondence table. Keyed by the
+ * input "ACT:section"; each list in table order.
+ */
+async function counterparts(keys: { actId: string; sectionNo: string }[]): Promise<Map<string, { actId: string; sectionNo: string }[]>> {
+  const out = new Map<string, { actId: string; sectionNo: string }[]>();
+  const conds = keys.flatMap((k) => {
+    const pair = pairFor(k.actId);
+    if (!pair) return [];
+    return pair.old === k.actId
+      ? [and(eq(codeMap.oldAct, k.actId), eq(codeMap.oldSection, k.sectionNo))]
+      : [and(eq(codeMap.newAct, k.actId), eq(codeMap.newSection, k.sectionNo))];
+  });
+  if (!conds.length) return out;
+  const rows = await db
+    .select({ oldAct: codeMap.oldAct, oldSection: codeMap.oldSection, newAct: codeMap.newAct, newSection: codeMap.newSection })
+    .from(codeMap)
+    .where(or(...conds));
+  for (const k of keys) {
+    const list: { actId: string; sectionNo: string }[] = [];
+    for (const r of rows) {
+      const other =
+        r.oldAct === k.actId && r.oldSection === k.sectionNo
+          ? { actId: r.newAct, sectionNo: r.newSection }
+          : r.newAct === k.actId && r.newSection === k.sectionNo
+            ? { actId: r.oldAct, sectionNo: r.oldSection }
+            : null;
+      if (other && !list.some((o) => o.actId === other.actId && o.sectionNo === other.sectionNo)) list.push(other);
+    }
+    out.set(`${k.actId}:${k.sectionNo}`, list);
+  }
+  return out;
+}
+
+/**
+ * Ranked full-text search over the question's words: a section must contain
+ * enough of them (any one when `relaxed`), and sections with more of them (and
+ * with them in the heading) rank first.
+ */
+async function rankedTextSearch(terms: string[], scope: string[] | null, limit: number, relaxed = false) {
+  const safe = terms.filter((t) => /^[a-z0-9]+$/.test(t));
+  if (!safe.length) return [];
+  const orq = sql`to_tsquery('english', ${safe.join(" | ")})`;
+  // One or two words: all of them. Longer questions: about half (see requiredCoverage).
+  const minCover = relaxed ? 1 : safe.length <= 2 ? safe.length : requiredCoverage(safe.length);
+  const termHits = sql.join(
+    safe.map((term) => sql`(case when ${sections.tsv} @@ to_tsquery('english', ${term}) then 1 else 0 end)`),
+    sql` + `,
+  );
+  const headingHits = sql.join(
+    safe.map((term) => sql`(case when to_tsvector('english', ${sections.heading}) @@ to_tsquery('english', ${term}) then 1 else 0 end)`),
+    sql` + `,
+  );
+  const matched = sql<number>`(${termHits})`;
+  const score = sql<number>`((${termHits}) * 2 + (${headingHits}) * 1.5 + ts_rank(${sections.tsv}, ${orq}))::float8`;
+  return db
     .select({
       actId: sections.actId,
       actTitle: acts.title,
@@ -122,19 +155,44 @@ export async function searchStatutesMarked(query: string, opts?: { acts?: string
       heading: sections.heading,
       text: sections.text,
       score,
-      snippet: sql<string>`ts_headline('english', ${sections.text}, ${tsq}, ${`StartSel=${HL_START}, StopSel=${HL_END}, MaxWords=38, MinWords=18, ShortWord=2, MaxFragments=2, FragmentDelimiter=" … "`})`,
+      snippet: sql<string>`ts_headline('english', ${sections.text}, ${orq}, ${`StartSel=${HL_START}, StopSel=${HL_END}, MaxWords=38, MinWords=18, ShortWord=2, MaxFragments=2, FragmentDelimiter=" … "`})`,
     })
     .from(sections)
     .innerJoin(acts, eq(acts.id, sections.actId))
-    .where(and(sql`${sections.tsv} @@ ${tsq}`, actFilter ? inArray(sections.actId, actFilter) : undefined))
+    .where(and(sql`${sections.tsv} @@ ${orq}`, sql`${matched} >= ${minCover}`, scope ? inArray(sections.actId, scope) : undefined))
     .orderBy(desc(score), asc(sections.actId), asc(sections.sortKey))
     .limit(limit);
+}
 
-  for (const r of rows) {
+/**
+ * Bare-act search for the research UI and the AI. In order:
+ * 1. sections the query names ("s. 103 BNS", "BNSS 480", "498A"), marked exact;
+ * 2. with `counterparts`, the same provisions in the other code (IPC 302 → BNS 103);
+ * 3. sections behind well-known concepts ("anticipatory bail" → CrPC 438 / BNSS 482);
+ * 4. ranked full-text matches on the remaining words.
+ * Act names in the query ("under IPC", "CrPC mein") narrow the search to those acts
+ * instead of being searched for as words; Hinglish is mapped to English first.
+ */
+export async function searchStatutesMarked(
+  query: string,
+  opts?: { acts?: string[]; limit?: number; counterparts?: boolean },
+): Promise<StatuteHitWithMarks[]> {
+  const q = query.trim().slice(0, MAX_QUERY);
+  if (!q) return [];
+  const limit = Math.min(Math.max(opts?.limit ?? 20, 1), 50);
+  const explicit = resolveActs(opts?.acts);
+  const analysis = analyseStatuteQuery(query);
+  const named: ActId[] | null = analysis.acts.length ? analysis.acts : null;
+  // An act picked in the UI is a hard filter; acts named in the question narrow the search first.
+  const scope = explicit ?? named;
+
+  const results: StatuteHitWithMarks[] = [];
+  const seen = new Set<string>();
+  const add = (r: SectionRow, score: number, exact: boolean, snippetMarked?: string) => {
     const key = `${r.actId}:${r.sectionNo}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || (explicit && !explicit.includes(r.actId as ActId))) return;
     seen.add(key);
-    const marked = r.snippet.replace(/\s+/g, " ").trim();
+    const marked = (snippetMarked ?? excerpt(r.text)).replace(/\s+/g, " ").trim();
     results.push({
       actId: r.actId,
       actTitle: r.actTitle,
@@ -143,9 +201,61 @@ export async function searchStatutesMarked(query: string, opts?: { acts?: string
       text: r.text,
       snippet: marked.replace(HL_RE, ""),
       snippetMarked: marked,
-      score: Number(r.score),
-      exact: false,
+      score,
+      exact,
     });
+  };
+
+  // 1. Exact references.
+  // On the raw text: dropping Hindi filler first would let "CrPC 438 aur BNSS" read as BNSS 438.
+  const refs = parseSectionRefs(q.replace(/\b(dhara|dhaara)\b/gi, "section"));
+  for (const ref of refs) {
+    const refScope = ref.actId ? [ref.actId] : scope;
+    if (ref.actId && explicit && !explicit.includes(ref.actId)) continue;
+    const rows = await db
+      .select({ actId: sections.actId, actTitle: acts.title, sectionNo: sections.sectionNo, heading: sections.heading, text: sections.text })
+      .from(sections)
+      .innerJoin(acts, eq(acts.id, sections.actId))
+      .where(and(eq(sections.sectionNo, ref.sectionNo), refScope ? inArray(sections.actId, refScope) : undefined))
+      .orderBy(asc(sections.actId))
+      .limit(10);
+    for (const r of rows) add(r, 1000, true);
+  }
+  const exactKeys = results.map((r) => ({ actId: r.actId, sectionNo: r.sectionNo }));
+
+  // 2. The same provisions in the other code of the pair.
+  if (opts?.counterparts && exactKeys.length) {
+    const map = await counterparts(exactKeys);
+    for (const r of await loadSections(exactKeys.flatMap((k) => map.get(`${k.actId}:${k.sectionNo}`) ?? []))) add(r, 900, false);
+  }
+  if (refs.length && isPureReference(q)) return results.slice(0, limit);
+
+  // 3. Concept sections, kept to the acts in scope (a concept in an old code
+  // reaches the new code through the correspondence table).
+  if (analysis.concepts.length && results.length < limit) {
+    const map = await counterparts(analysis.concepts);
+    const inScope = (id: string) => !scope || scope.includes(id as ActId);
+    const wanted: { actId: string; sectionNo: string }[] = [];
+    for (const c of analysis.concepts) {
+      const others = (map.get(`${c.actId}:${c.sectionNo}`) ?? []).filter((o) => inScope(o.actId));
+      // No code named: current law first, then the old code.
+      if (!scope) wanted.push(...others);
+      if (inScope(c.actId)) wanted.push(c);
+      if (scope) wanted.push(...others);
+    }
+    for (const r of await loadSections(wanted.slice(0, limit * 2))) add(r, 800, false);
+  }
+
+  // 4. Ranked full text on the words left after act names and numbers are taken out.
+  if (results.length < limit && analysis.terms.length) {
+    // Over-fetch by what is already listed, since those rows are skipped as duplicates.
+    const room = limit + seen.size;
+    let rows = await rankedTextSearch(analysis.terms, scope, room);
+    // The named acts have nothing on these words: look across the whole corpus.
+    if (!rows.length && !explicit && named) rows = await rankedTextSearch(analysis.terms, null, room);
+    // Still nothing at all: any of the words, rather than an empty answer.
+    if (!rows.length && !results.length && analysis.terms.length > 1) rows = await rankedTextSearch(analysis.terms, explicit, room, true);
+    for (const r of rows) add(r, Number(r.score), false, r.snippet);
   }
   return results.slice(0, limit);
 }

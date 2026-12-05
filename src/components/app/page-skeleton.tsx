@@ -1,13 +1,14 @@
 import { Skeleton } from "@/components/ui/display";
 
 /**
- * Placeholder every workspace page shows the moment it is opened, while the
- * signed-in user's data streams in. Pages wrap their content in
- * <Suspense fallback={<PageSkeleton />}> so a tap never waits on the server.
+ * Placeholder every workspace page shows while the signed-in user's data streams
+ * in. Pages wrap their content in <Suspense fallback={<PageSkeleton />}> so a tap
+ * never waits on the server; the placeholder fades in only after 150 ms, so a page
+ * that arrives sooner never flashes it.
  */
 export function PageSkeleton() {
   return (
-    <div className="animate-fade-in space-y-6" aria-busy="true" aria-label="Loading">
+    <div className="animate-skeleton-in space-y-6" aria-busy="true" aria-label="Loading">
       <div className="space-y-2">
         <Skeleton className="h-8 w-56 max-w-[70%]" />
         <Skeleton className="h-4 w-80 max-w-full" />

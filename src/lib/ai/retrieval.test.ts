@@ -112,3 +112,20 @@ describe("judgment retrieval", () => {
     expect(searchStatutesMarked).not.toHaveBeenCalled();
   });
 });
+
+describe("retrieval query for follow-ups", () => {
+  it("uses a self-contained question as it is", async () => {
+    const { retrievalQuery } = await import("./retrieval");
+    expect(retrievalQuery("anticipatory bail under CrPC", "What is IPC 302?")).toBe("anticipatory bail under CrPC");
+  });
+
+  it("reads a short follow-up with the previous question", async () => {
+    const { retrievalQuery } = await import("./retrieval");
+    expect(retrievalQuery("iski saza kya hai?", "IPC 420 kya hai")).toBe("IPC 420 kya hai\niski saza kya hai?");
+  });
+
+  it("needs a previous question to add context", async () => {
+    const { retrievalQuery } = await import("./retrieval");
+    expect(retrievalQuery("iski saza kya hai?", null)).toBe("iski saza kya hai?");
+  });
+});

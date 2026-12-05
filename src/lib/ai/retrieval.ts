@@ -2,6 +2,8 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { documentChunks, documents } from "@/lib/db/schema";
+import { analyseStatuteQuery } from "@/lib/corpus/query";
+import { parseSectionRefs } from "@/lib/corpus/refs";
 import { governingCriminalCode, searchStatutesMarked } from "@/lib/corpus/search";
 import { judgmentLabel, pickParagraphs } from "@/lib/judgments/cite";
 import { judgmentCandidates } from "@/lib/judgments/queries";
@@ -57,7 +59,7 @@ export async function retrieveSources(
   const statuteLimit = opts.statuteLimit ?? limits.statuteLimit;
   const statutes =
     statuteLimit > 0
-      ? await searchStatutesMarked(opts.question, { limit: statuteLimit }).catch((e) => {
+      ? await searchStatutesMarked(opts.question, { limit: statuteLimit, counterparts: true }).catch((e) => {
           logAiError("retrieval", "statute search failed", e);
           return [];
         })
@@ -115,6 +117,20 @@ export async function retrieveSources(
   }
 
   return sources.map((s, i) => ({ ...s, id: `S${i + 1}` }));
+}
+
+/**
+ * The text to search the corpus with. A short follow-up that names no act,
+ * section or legal concept ("iski saza kya hai?", "and the bail position?") is
+ * read together with the user's previous question, which says what "it" is.
+ */
+export function retrievalQuery(question: string, previousQuestion?: string | null): string {
+  const q = question.trim();
+  const prev = previousQuestion?.trim();
+  if (!prev) return q;
+  const a = analyseStatuteQuery(q);
+  const standsAlone = a.acts.length > 0 || a.concepts.length > 0 || parseSectionRefs(q).length > 0 || a.terms.length >= 3;
+  return standsAlone ? q : `${prev.slice(0, 300)}\n${q}`;
 }
 
 export function matterNote(offenceDate: string | null | undefined): string | null {
