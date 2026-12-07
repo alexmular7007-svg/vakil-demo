@@ -17,8 +17,10 @@ export function AppPhone({ className = "" }: { className?: string }) {
     { time: "11:45", item: "Item 32", title: "Bail application · Sessions", chip: "Orders", tone: "bg-warning-soft text-warning" },
     { time: "14:00", item: "Item 7", title: "s.138 complaint · JMFC", chip: "Evidence", tone: "bg-success-soft text-success" },
   ];
+  // The frame is always near-black graphite, so on the dark page it needs a
+  // brighter edge to keep the device silhouette readable.
   return (
-    <div aria-hidden className={`relative w-[290px] rounded-[44px] bg-[#0a0f1d] p-2.5 shadow-lg ring-1 ring-white/10 ${className}`}>
+    <div aria-hidden className={`relative w-[290px] rounded-[44px] bg-[#0a0f1d] p-2.5 shadow-lg ring-1 ring-white/10 dark:ring-white/25 ${className}`}>
       <div className="absolute top-3.5 left-1/2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-[#0a0f1d]" />
       <div className="overflow-hidden rounded-[36px] bg-bg">
         <div className="flex items-center justify-between px-6 pt-3 pb-1 text-[10px] font-semibold text-ink">

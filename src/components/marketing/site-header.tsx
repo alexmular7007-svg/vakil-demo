@@ -5,6 +5,7 @@ import { Menu as MenuIcon } from "lucide-react";
 import { Logo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, closeSheet } from "@/components/ui/overlay";
+import { ThemeSwitch } from "./theme-switch";
 
 const links = [
   { href: "/#features", label: "Features" },
@@ -28,23 +29,28 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto hidden items-center gap-2 sm:flex">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/login">Sign in</Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/signup">Start free</Link>
-          </Button>
+        {/* Theme switch sits with the account actions on every breakpoint; the menu
+            button joins it below `lg`, so the bar keeps its original spacing. */}
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+          <ThemeSwitch />
+          <div className="hidden items-center gap-2 sm:flex">
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/login">Sign in</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/signup">Start free</Link>
+            </Button>
+          </div>
+          {/* popoverTarget opens the menu natively: no JavaScript or hydration needed. */}
+          <button
+            type="button"
+            popoverTarget={MENU_ID}
+            className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 active:bg-surface-2 max-sm:-mr-1.5 lg:hidden"
+            aria-label="Open menu"
+          >
+            <MenuIcon className="size-6" />
+          </button>
         </div>
-        {/* popoverTarget opens the menu natively: no JavaScript or hydration needed. */}
-        <button
-          type="button"
-          popoverTarget={MENU_ID}
-          className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 active:bg-surface-2 max-sm:-mr-1.5 max-sm:ml-auto lg:hidden"
-          aria-label="Open menu"
-        >
-          <MenuIcon className="size-6" />
-        </button>
       </div>
       <Sheet id={MENU_ID} side="right" label="Menu">
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-border pr-2 pl-4">
