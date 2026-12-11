@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
-import { BadgeCheck, Bot, FileClock, Fingerprint, Landmark, LayoutDashboard, Newspaper, Scale, UsersRound } from "lucide-react";
+import { BadgeCheck, Bot, FileClock, Fingerprint, IndianRupee, Landmark, LayoutDashboard, Newspaper, Scale, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const adminLinks = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/users", label: "Users", icon: UsersRound },
   { href: "/admin/verifications", label: "Advocate verification", icon: BadgeCheck },
+  { href: "/admin/payments", label: "Payments", icon: IndianRupee },
   { href: "/admin/ai", label: "AI", icon: Bot },
   { href: "/admin/library", label: "Law library", icon: Landmark },
   { href: "/admin/updates", label: "Legal updates", icon: Newspaper },
