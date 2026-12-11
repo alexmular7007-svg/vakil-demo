@@ -77,8 +77,8 @@ const schema = z.object({
   AI_SOURCE_BUDGET_TOKENS: optionalInt(500, 500_000),
   AI_HISTORY_MESSAGES: optionalInt(0, 100),
 
-  // Admins must have two-factor login switched on to use the admin console.
-  // Defaults to on in production and off in development.
+  // Admins can optionally require two-factor login via ADMIN_REQUIRE_2FA=true.
+  // Defaults to off so email + password + role='admin' authorization works directly.
   ADMIN_REQUIRE_2FA: z.enum(["true", "false"]).optional(),
 
   // Sign in with Google (OAuth client from Google Cloud Console). Both enable the button.
@@ -143,7 +143,7 @@ export const env = {
   isDev: raw.NODE_ENV === "development",
   // Development-only fallback so the app runs out of the box; never used in production.
   authSecret: raw.BETTER_AUTH_SECRET ?? "dev-only-insecure-secret-change-me-0123456789abcdef",
-  adminRequires2fa: raw.ADMIN_REQUIRE_2FA ? raw.ADMIN_REQUIRE_2FA === "true" : raw.NODE_ENV === "production",
+  adminRequires2fa: raw.ADMIN_REQUIRE_2FA === "true",
 };
 
 export const features = {
