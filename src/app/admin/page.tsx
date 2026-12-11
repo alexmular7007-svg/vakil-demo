@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CheckCircle2, CircleSlash, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleSlash } from "lucide-react";
 import { requireAdminPage } from "@/lib/admin/guard";
 import { features } from "@/lib/env";
-import { adminOverview, cachedDatabaseSecurity, formatUsdMicros } from "@/lib/admin/stats";
+import { adminOverview, formatUsdMicros } from "@/lib/admin/stats";
 import { paymentsConfigured } from "@/lib/payments/provider";
 import { Card, PageHeader, Skeleton, Table, Td, Th } from "@/components/ui/display";
 import { StatCard } from "@/components/admin/stat-card";
 import { DailyActivityChart, PaymentBreakdownChart, QuickActionTiles, UserFunnelChart } from "@/components/admin/crm-charts";
+import { SecurityCheckCard } from "@/components/admin/security-check-card";
 import { formatINR } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -35,10 +36,6 @@ function OverviewSkeleton() {
       </div>
     </div>
   );
-}
-
-function SecuritySkeleton() {
-  return <Skeleton className="h-24" aria-busy="true" aria-label="Checking database security" />;
 }
 
 async function AdminOverviewSection() {
@@ -151,37 +148,6 @@ async function AdminOverviewSection() {
   );
 }
 
-async function DatabaseSecuritySection() {
-  const dbReport = await cachedDatabaseSecurity();
-  return (
-    <Card className="p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span
-            className={
-              dbReport.ok
-                ? "inline-flex size-10 items-center justify-center rounded-xl bg-success-soft text-success"
-                : "inline-flex size-10 items-center justify-center rounded-xl bg-danger-soft text-danger"
-            }
-          >
-            <ShieldCheck className="size-5" aria-hidden />
-          </span>
-          <div>
-            <p className="text-sm font-semibold text-ink">
-              Database security: {dbReport.ok ? "Protected" : `${dbReport.findings.length} issue${dbReport.findings.length === 1 ? "" : "s"}`}
-            </p>
-            <p className="text-xs text-muted">
-              {dbReport.ok
-                ? `All ${dbReport.checks} catalog checks passed (RLS, triggers, privileges · cached 5m)`
-                : dbReport.findings.slice(0, 2).join("; ")}
-            </p>
-          </div>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
 export default async function AdminOverviewPage() {
   await requireAdminPage();
 
@@ -198,9 +164,7 @@ export default async function AdminOverviewPage() {
         <AdminOverviewSection />
       </Suspense>
 
-      <Suspense fallback={<SecuritySkeleton />}>
-        <DatabaseSecuritySection />
-      </Suspense>
+      <SecurityCheckCard />
     </div>
   );
 }
