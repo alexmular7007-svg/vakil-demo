@@ -67,7 +67,7 @@ export default async function AdminOverviewPage() {
           href="/admin/rights"
           tone={s.rightsOverdue ? "danger" : s.rightsOpen ? "warning" : "default"}
         />
-        <StatCard label="Payments, last 30 days" value={formatINR(s.revenue30.paise)} sub={`${s.revenue30.payments} confirmed by webhook`} />
+        <StatCard label="Payments, last 30 days" value={formatINR(s.revenue30.paise)} sub={`${s.revenue30.payments} confirmed by webhook`} href="/admin/payments" />
         <StatCard label="E-sign envelopes" value={totalEnvelopes.toLocaleString("en-IN")} sub="All statuses" />
         <StatCard
           label="Database security"
