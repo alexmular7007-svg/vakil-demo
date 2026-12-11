@@ -45,8 +45,8 @@ function ActiveNavLinks({ variant }: { variant: "side" | "tabs" }) {
 function NavLinks({ variant, pathname }: { variant: "side" | "tabs"; pathname: string }) {
   if (variant === "tabs") {
     return (
-      <nav aria-label="Admin" className="border-b border-border bg-surface lg:hidden">
-        <ul className="scrollbar-thin flex gap-1 overflow-x-auto px-4 sm:px-6">
+      <nav aria-label="Admin" className="border-t border-border/70 bg-surface lg:hidden">
+        <ul className="scrollbar-thin flex gap-1.5 overflow-x-auto px-4 py-2 sm:px-6">
           {adminLinks.map((l) => {
             const active = isActive(pathname, l.href);
             return (
@@ -55,11 +55,13 @@ function NavLinks({ variant, pathname }: { variant: "side" | "tabs"; pathname: s
                   href={l.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "-mb-px flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap",
-                    active ? "border-primary text-primary" : "border-transparent text-muted hover:text-ink",
+                    "flex h-9 items-center gap-2 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors",
+                    active
+                      ? "bg-primary text-primary-ink shadow-xs"
+                      : "border border-border/70 bg-surface-2/60 text-ink-2 hover:bg-surface-2 hover:text-ink",
                   )}
                 >
-                  <l.icon className="size-4" aria-hidden />
+                  <l.icon className="size-3.5" aria-hidden />
                   {l.label}
                 </Link>
               </li>
@@ -70,7 +72,7 @@ function NavLinks({ variant, pathname }: { variant: "side" | "tabs"; pathname: s
     );
   }
   return (
-    <nav aria-label="Admin" className="grid gap-0.5">
+    <nav aria-label="Admin" className="grid gap-1">
       {adminLinks.map((l) => {
         const active = isActive(pathname, l.href);
         return (
@@ -79,12 +81,23 @@ function NavLinks({ variant, pathname }: { variant: "side" | "tabs"; pathname: s
             href={l.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-              active ? "bg-primary-soft text-primary" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+              "group flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm font-medium transition-all",
+              active
+                ? "bg-primary-soft/90 font-semibold text-primary shadow-xs ring-1 ring-primary/15"
+                : "text-ink-2 hover:bg-surface hover:text-ink hover:shadow-xs",
             )}
           >
-            <l.icon className="size-[18px] shrink-0" aria-hidden />
-            {l.label}
+            <span
+              className={cn(
+                "inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                active
+                  ? "bg-primary text-primary-ink shadow-xs"
+                  : "bg-surface-2 text-muted group-hover:bg-primary-soft/70 group-hover:text-primary",
+              )}
+            >
+              <l.icon className="size-4" aria-hidden />
+            </span>
+            <span className="truncate">{l.label}</span>
           </Link>
         );
       })}

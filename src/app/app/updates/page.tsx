@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { Landmark, Newspaper } from "lucide-react";
 import { requireUser } from "@/lib/auth/dal";
 import { getUpdatesAccess } from "@/lib/billing/entitlements";
 import { corpusAmendments, lastSyncAt, latestTitles, listUpdates } from "@/lib/updates/queries";
 import { nextScheduledSync, parseFilter, UPDATE_FILTERS } from "@/lib/updates/format";
 import { SOURCES } from "@/lib/updates/sources";
+import { syncLegalUpdates } from "@/lib/updates/sync";
 import { EmptyState, PageHeader } from "@/components/ui/display";
 import { UpdatesPaywall, UpdatesTrialBanner } from "@/components/billing/updates-paywall";
 import { LockedTeaser, UpdateFeed } from "@/components/updates/update-list";
@@ -26,7 +27,7 @@ function Header() {
       eyebrow="AI & research"
       icon={Newspaper}
       title="Legal updates"
-      description="New bills, Acts, amendments, notifications, Supreme Court judgments and legal news from official and trusted sources, checked every 6 hours."
+      description="New bills, Acts, amendments, notifications, Supreme Court and High Court judgments, and legal news from official and trusted sources, checked every 6 hours."
     />
   );
 }
@@ -74,6 +75,10 @@ async function UpdatesPageContent({ searchParams }: { searchParams: SearchParams
   const [items, lastSync] = await Promise.all([listUpdates({ filter }), lastSyncAt()]);
   const next = nextScheduledSync(now);
 
+  if (!lastSync && items.length === 0) {
+    after(() => syncLegalUpdates({ only: "feeds", trigger: "local" }).catch(() => {}));
+  }
+
   return (
     <div>
       <Header />
@@ -110,8 +115,11 @@ async function UpdatesPageContent({ searchParams }: { searchParams: SearchParams
             title="No legal updates yet"
             description={
               <>
-                Vaakil checks {SOURCE_NAMES.join(", ")} every 6 hours. {lastSync ? `Last checked ${formatDateTime(lastSync)}. ` : ""}Next check around{" "}
-                <span className="tabular">{formatDateTime(next)}</span>.
+                Vaakil checks {SOURCE_NAMES.join(", ")} every 6 hours.{" "}
+                {lastSync
+                  ? `Last checked ${formatDateTime(lastSync)}. `
+                  : "Initial feed sync has been queued in the background — refresh in a moment. "}
+                Next check around <span className="tabular">{formatDateTime(next)}</span>.
                 {access.status === "trial" ? " Daily updates are free during your trial." : ""}
               </>
             }

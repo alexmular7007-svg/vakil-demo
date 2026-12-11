@@ -1,67 +1,191 @@
 import "server-only";
-import { and, count, eq, gte, inArray, lt, sql, sum } from "drizzle-orm";
+import { count, gte, sql, sum } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { advocateProfiles, envelopes, payments, rightsRequests, usageLedger, user } from "@/lib/db/schema";
+import { checkDatabaseSecurity, type DoctorReport } from "@/lib/db/doctor";
+import { advocateProfiles, envelopes, featureTrials, payments, rightsRequests, session, usageLedger, user } from "@/lib/db/schema";
 
 /** YYYY-MM-DD in Asia/Kolkata (the usage ledger's day boundary). */
 export function istDay(d = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
 }
 
-/** Admin overview figures. Owner connection: call only after requireAdmin(). */
+const DB_SECURITY_TTL_MS = 5 * 60 * 1000;
+let dbSecurityCache: { value: DoctorReport; expiresAt: number } | null = null;
+let dbSecurityInFlight: Promise<DoctorReport> | null = null;
+
+/**
+ * Cached database security self-check (5-minute in-memory TTL).
+ * Avoids running 100+ catalog queries on every /admin page load while keeping
+ * concurrent requests deduplicated.
+ */
+export async function cachedDatabaseSecurity(): Promise<DoctorReport> {
+  const now = Date.now();
+  if (dbSecurityCache && dbSecurityCache.expiresAt > now) {
+    return dbSecurityCache.value;
+  }
+  if (!dbSecurityInFlight) {
+    dbSecurityInFlight = checkDatabaseSecurity(async (q) => {
+      const r = (await db.execute(sql.raw(q))) as unknown;
+      return (Array.isArray(r) ? r : (r as { rows: Record<string, unknown>[] }).rows) as Record<string, unknown>[];
+    })
+      .then((report) => {
+        dbSecurityCache = { value: report, expiresAt: Date.now() + DB_SECURITY_TTL_MS };
+        return report;
+      })
+      .finally(() => {
+        dbSecurityInFlight = null;
+      });
+  }
+  return dbSecurityInFlight;
+}
+
+export type DailyActivityPoint = {
+  day: string;
+  label: string;
+  signups: number;
+  logins: number;
+};
+
+/** Admin overview & CRM figures. Owner connection: call only after requireAdmin(). */
 export async function adminOverview() {
-  const today = istDay();
-  const from30 = istDay(new Date(Date.now() - 29 * 24 * 3600 * 1000));
-  const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000);
   const now = new Date();
+  const today = istDay(now);
+  const from30 = istDay(new Date(now.getTime() - 29 * 24 * 3600 * 1000));
+  const since30 = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+  const since14 = new Date(now.getTime() - 14 * 24 * 3600 * 1000);
 
   const [
-    [users],
-    [banned],
-    [pending],
-    [verified],
-    [aiToday],
-    [ai30],
+    [userStats],
+    [advocateStats],
+    [aiStats],
     envelopeRows,
-    [rightsOpen],
-    [rightsOverdue],
-    [revenue30],
+    [rightsStats],
+    [paymentStats],
+    [sessionStats],
+    [trialStats],
+    dailySignupRows,
+    dailyLoginRows,
   ] = await Promise.all([
-    db.select({ n: count() }).from(user),
-    db.select({ n: count() }).from(user).where(eq(user.banned, true)),
-    db.select({ n: count() }).from(advocateProfiles).where(eq(advocateProfiles.verificationStatus, "pending")),
-    db.select({ n: count() }).from(advocateProfiles).where(eq(advocateProfiles.verificationStatus, "verified")),
     db
-      .select({ cost: sum(usageLedger.costMicros), queries: sum(usageLedger.queries), users: count() })
-      .from(usageLedger)
-      .where(eq(usageLedger.day, today)),
+      .select({
+        total: count(),
+        banned: sql<number>`count(*) filter (where ${user.banned} = true)::int`,
+      })
+      .from(user),
     db
-      .select({ cost: sum(usageLedger.costMicros), queries: sum(usageLedger.queries), users: sql<number>`count(distinct ${usageLedger.userId})` })
+      .select({
+        pending: sql<number>`count(*) filter (where ${advocateProfiles.verificationStatus} = 'pending')::int`,
+        verified: sql<number>`count(*) filter (where ${advocateProfiles.verificationStatus} = 'verified')::int`,
+      })
+      .from(advocateProfiles),
+    db
+      .select({
+        todayCost: sql<number>`coalesce(sum(${usageLedger.costMicros}) filter (where ${usageLedger.day} = ${today}), 0)::bigint`,
+        todayQueries: sql<number>`coalesce(sum(${usageLedger.queries}) filter (where ${usageLedger.day} = ${today}), 0)::bigint`,
+        todayUsers: sql<number>`count(*) filter (where ${usageLedger.day} = ${today})::int`,
+        cost30: sum(usageLedger.costMicros),
+        queries30: sum(usageLedger.queries),
+        users30: sql<number>`count(distinct ${usageLedger.userId})::int`,
+      })
       .from(usageLedger)
       .where(gte(usageLedger.day, from30)),
     db.select({ status: envelopes.status, n: count() }).from(envelopes).groupBy(envelopes.status),
-    db.select({ n: count() }).from(rightsRequests).where(inArray(rightsRequests.status, ["open", "in_progress"])),
     db
-      .select({ n: count() })
-      .from(rightsRequests)
-      .where(and(inArray(rightsRequests.status, ["open", "in_progress"]), lt(rightsRequests.dueAt, now))),
+      .select({
+        open: sql<number>`count(*) filter (where ${rightsRequests.status} in ('open', 'in_progress'))::int`,
+        overdue: sql<number>`count(*) filter (where ${rightsRequests.status} in ('open', 'in_progress') and ${rightsRequests.dueAt} < ${now})::int`,
+      })
+      .from(rightsRequests),
     db
-      .select({ paise: sum(payments.amountPaise), n: count() })
-      .from(payments)
-      .where(and(eq(payments.status, "paid"), gte(payments.paidAt, since30))),
+      .select({
+        rev30Paise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'paid' and ${payments.paidAt} >= ${since30}), 0)::bigint`,
+        rev30Count: sql<number>`count(*) filter (where ${payments.status} = 'paid' and ${payments.paidAt} >= ${since30})::int`,
+        paidCount: sql<number>`count(*) filter (where ${payments.status} = 'paid')::int`,
+        paidPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'paid'), 0)::bigint`,
+        pendingCount: sql<number>`count(*) filter (where ${payments.status} = 'created')::int`,
+        pendingPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'created'), 0)::bigint`,
+        failedCount: sql<number>`count(*) filter (where ${payments.status} = 'failed')::int`,
+        failedPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'failed'), 0)::bigint`,
+        paidUsers: sql<number>`count(distinct ${payments.userId}) filter (where ${payments.status} = 'paid')::int`,
+      })
+      .from(payments),
+    db
+      .select({
+        loggedInUsers: sql<number>`count(distinct ${session.userId})::int`,
+      })
+      .from(session),
+    db
+      .select({
+        trialUsers: sql<number>`count(distinct ${featureTrials.userId})::int`,
+      })
+      .from(featureTrials),
+    db
+      .select({
+        day: sql<string>`to_char(${user.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`,
+        n: count(),
+      })
+      .from(user)
+      .where(gte(user.createdAt, since14))
+      .groupBy(sql`to_char(${user.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`),
+    db
+      .select({
+        day: sql<string>`to_char(${session.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`,
+        n: count(),
+      })
+      .from(session)
+      .where(gte(session.createdAt, since14))
+      .groupBy(sql`to_char(${session.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`),
   ]);
 
+  const signupByDay = new Map(dailySignupRows.map((r) => [r.day, Number(r.n)]));
+  const loginByDay = new Map(dailyLoginRows.map((r) => [r.day, Number(r.n)]));
+  const labelFmt = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+  const dailyActivity: DailyActivityPoint[] = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 24 * 3600 * 1000);
+    const day = istDay(d);
+    dailyActivity.push({
+      day,
+      label: labelFmt.format(d),
+      signups: signupByDay.get(day) ?? 0,
+      logins: loginByDay.get(day) ?? 0,
+    });
+  }
+
   return {
-    users: Number(users?.n ?? 0),
-    banned: Number(banned?.n ?? 0),
-    pendingVerifications: Number(pending?.n ?? 0),
-    verifiedAdvocates: Number(verified?.n ?? 0),
-    aiToday: { costMicros: Number(aiToday?.cost ?? 0), queries: Number(aiToday?.queries ?? 0), users: Number(aiToday?.users ?? 0) },
-    ai30: { costMicros: Number(ai30?.cost ?? 0), queries: Number(ai30?.queries ?? 0), users: Number(ai30?.users ?? 0) },
+    users: Number(userStats?.total ?? 0),
+    banned: Number(userStats?.banned ?? 0),
+    pendingVerifications: Number(advocateStats?.pending ?? 0),
+    verifiedAdvocates: Number(advocateStats?.verified ?? 0),
+    aiToday: {
+      costMicros: Number(aiStats?.todayCost ?? 0),
+      queries: Number(aiStats?.todayQueries ?? 0),
+      users: Number(aiStats?.todayUsers ?? 0),
+    },
+    ai30: {
+      costMicros: Number(aiStats?.cost30 ?? 0),
+      queries: Number(aiStats?.queries30 ?? 0),
+      users: Number(aiStats?.users30 ?? 0),
+    },
     envelopes: envelopeRows.map((r) => ({ status: r.status, n: Number(r.n) })).sort((a, b) => b.n - a.n),
-    rightsOpen: Number(rightsOpen?.n ?? 0),
-    rightsOverdue: Number(rightsOverdue?.n ?? 0),
-    revenue30: { paise: Number(revenue30?.paise ?? 0), payments: Number(revenue30?.n ?? 0) },
+    rightsOpen: Number(rightsStats?.open ?? 0),
+    rightsOverdue: Number(rightsStats?.overdue ?? 0),
+    revenue30: {
+      paise: Number(paymentStats?.rev30Paise ?? 0),
+      payments: Number(paymentStats?.rev30Count ?? 0),
+    },
+    paymentBreakdown: {
+      paid: { count: Number(paymentStats?.paidCount ?? 0), paise: Number(paymentStats?.paidPaise ?? 0) },
+      pending: { count: Number(paymentStats?.pendingCount ?? 0), paise: Number(paymentStats?.pendingPaise ?? 0) },
+      failed: { count: Number(paymentStats?.failedCount ?? 0), paise: Number(paymentStats?.failedPaise ?? 0) },
+    },
+    funnel: {
+      signedUp: Number(userStats?.total ?? 0),
+      loggedIn: Number(sessionStats?.loggedInUsers ?? 0),
+      trialUsers: Number(trialStats?.trialUsers ?? 0),
+      paidUsers: Number(paymentStats?.paidUsers ?? 0),
+    },
+    dailyActivity,
   };
 }
 
