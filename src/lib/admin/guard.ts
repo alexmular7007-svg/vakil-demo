@@ -25,14 +25,14 @@ const adminStatus = cache(async (userId: string): Promise<"ok" | "not_admin" | "
   return "ok";
 });
 
-/** For admin pages (inside Suspense): redirects non-admins away. */
-export async function requireAdminPage(): Promise<CurrentUser> {
+/** For admin pages (inside Suspense): redirects non-admins away. Cached per request. */
+export const requireAdminPage = cache(async (): Promise<CurrentUser> => {
   const user = await requireAdmin();
   const status = await adminStatus(user.id);
   if (status === "needs_2fa") redirect("/app/settings/security?require=2fa");
   if (status !== "ok") redirect("/app");
   return user;
-}
+});
 
 /**
  * For admin server actions: the verified session user if they are an admin, else null.

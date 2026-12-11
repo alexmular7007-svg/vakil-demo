@@ -46,6 +46,15 @@ export type DailyActivityPoint = {
   logins: number;
 };
 
+async function safeQuery<T>(promise: Promise<T>, fallback: T, label: string): Promise<T> {
+  try {
+    return await promise;
+  } catch (err) {
+    console.error("[adminOverview]", label, err);
+    return fallback;
+  }
+}
+
 /** Admin overview & CRM figures. Owner connection: call only after requireAdmin(). */
 export async function adminOverview() {
   const now = new Date();
@@ -54,87 +63,133 @@ export async function adminOverview() {
   const since30 = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
   const since14 = new Date(now.getTime() - 14 * 24 * 3600 * 1000);
 
-  const [
-    [userStats],
-    [advocateStats],
-    [aiStats],
-    envelopeRows,
-    [rightsStats],
-    [paymentStats],
-    [sessionStats],
-    [trialStats],
-    dailySignupRows,
-    dailyLoginRows,
-  ] = await Promise.all([
-    db
-      .select({
-        total: count(),
-        banned: sql<number>`count(*) filter (where ${user.banned} = true)::int`,
-      })
-      .from(user),
-    db
-      .select({
-        pending: sql<number>`count(*) filter (where ${advocateProfiles.verificationStatus} = 'pending')::int`,
-        verified: sql<number>`count(*) filter (where ${advocateProfiles.verificationStatus} = 'verified')::int`,
-      })
-      .from(advocateProfiles),
-    db
-      .select({
-        todayCost: sql<number>`coalesce(sum(${usageLedger.costMicros}) filter (where ${usageLedger.day} = ${today}), 0)::bigint`,
-        todayQueries: sql<number>`coalesce(sum(${usageLedger.queries}) filter (where ${usageLedger.day} = ${today}), 0)::bigint`,
-        todayUsers: sql<number>`count(*) filter (where ${usageLedger.day} = ${today})::int`,
-        cost30: sum(usageLedger.costMicros),
-        queries30: sum(usageLedger.queries),
-        users30: sql<number>`count(distinct ${usageLedger.userId})::int`,
-      })
-      .from(usageLedger)
-      .where(gte(usageLedger.day, from30)),
-    db.select({ status: envelopes.status, n: count() }).from(envelopes).groupBy(envelopes.status),
-    db
-      .select({
-        open: sql<number>`count(*) filter (where ${rightsRequests.status} in ('open', 'in_progress'))::int`,
-        overdue: sql<number>`count(*) filter (where ${rightsRequests.status} in ('open', 'in_progress') and ${rightsRequests.dueAt} < ${now})::int`,
-      })
-      .from(rightsRequests),
-    db
-      .select({
-        rev30Paise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'paid' and ${payments.paidAt} >= ${since30}), 0)::bigint`,
-        rev30Count: sql<number>`count(*) filter (where ${payments.status} = 'paid' and ${payments.paidAt} >= ${since30})::int`,
-        paidCount: sql<number>`count(*) filter (where ${payments.status} = 'paid')::int`,
-        paidPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'paid'), 0)::bigint`,
-        pendingCount: sql<number>`count(*) filter (where ${payments.status} = 'created')::int`,
-        pendingPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'created'), 0)::bigint`,
-        failedCount: sql<number>`count(*) filter (where ${payments.status} = 'failed')::int`,
-        failedPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'failed'), 0)::bigint`,
-        paidUsers: sql<number>`count(distinct ${payments.userId}) filter (where ${payments.status} = 'paid')::int`,
-      })
-      .from(payments),
-    db
-      .select({
-        loggedInUsers: sql<number>`count(distinct ${session.userId})::int`,
-      })
-      .from(session),
-    db
-      .select({
-        trialUsers: sql<number>`count(distinct ${featureTrials.userId})::int`,
-      })
-      .from(featureTrials),
-    db
-      .select({
-        day: sql<string>`to_char(${user.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`,
-        n: count(),
-      })
-      .from(user)
-      .where(gte(user.createdAt, since14))
-      .groupBy(sql`to_char(${user.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`),
-    db
-      .select({
-        day: sql<string>`to_char(${session.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`,
-        n: count(),
-      })
-      .from(session)
-      .where(gte(session.createdAt, since14))
-      .groupBy(sql`to_char(${session.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`),
+  // Batch 1 (max 5 concurrent queries to avoid saturating the DB pool)
+  const [[userStats], [advocateStats], [aiStats], envelopeRows, [rightsStats]] = await Promise.all([
+    safeQuery(
+      db
+        .select({
+          total: count(),
+          banned: sql<number>`count(*) filter (where ${user.banned} = true)::int`,
+        })
+        .from(user),
+      [{ total: 0, banned: 0 }],
+      "userStats",
+    ),
+    safeQuery(
+      db
+        .select({
+          pending: sql<number>`count(*) filter (where ${advocateProfiles.verificationStatus} = 'pending')::int`,
+          verified: sql<number>`count(*) filter (where ${advocateProfiles.verificationStatus} = 'verified')::int`,
+        })
+        .from(advocateProfiles),
+      [{ pending: 0, verified: 0 }],
+      "advocateStats",
+    ),
+    safeQuery(
+      db
+        .select({
+          todayCost: sql<number>`coalesce(sum(${usageLedger.costMicros}) filter (where ${usageLedger.day} = ${today}), 0)::bigint`,
+          todayQueries: sql<number>`coalesce(sum(${usageLedger.queries}) filter (where ${usageLedger.day} = ${today}), 0)::bigint`,
+          todayUsers: sql<number>`count(*) filter (where ${usageLedger.day} = ${today})::int`,
+          cost30: sum(usageLedger.costMicros),
+          queries30: sum(usageLedger.queries),
+          users30: sql<number>`count(distinct ${usageLedger.userId})::int`,
+        })
+        .from(usageLedger)
+        .where(gte(usageLedger.day, from30)),
+      [{ todayCost: 0, todayQueries: 0, todayUsers: 0, cost30: null, queries30: null, users30: 0 }],
+      "aiStats",
+    ),
+    safeQuery(
+      db.select({ status: envelopes.status, n: count() }).from(envelopes).groupBy(envelopes.status),
+      [],
+      "envelopeRows",
+    ),
+    safeQuery(
+      db
+        .select({
+          open: sql<number>`count(*) filter (where ${rightsRequests.status} in ('open', 'in_progress'))::int`,
+          overdue: sql<number>`count(*) filter (where ${rightsRequests.status} in ('open', 'in_progress') and ${rightsRequests.dueAt} < ${now})::int`,
+        })
+        .from(rightsRequests),
+      [{ open: 0, overdue: 0 }],
+      "rightsStats",
+    ),
+  ]);
+
+  // Batch 2 (max 5 concurrent queries)
+  const [[paymentStats], [sessionStats], [trialStats], dailySignupRows, dailyLoginRows] = await Promise.all([
+    safeQuery(
+      db
+        .select({
+          rev30Paise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'paid' and ${payments.paidAt} >= ${since30}), 0)::bigint`,
+          rev30Count: sql<number>`count(*) filter (where ${payments.status} = 'paid' and ${payments.paidAt} >= ${since30})::int`,
+          paidCount: sql<number>`count(*) filter (where ${payments.status} = 'paid')::int`,
+          paidPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'paid'), 0)::bigint`,
+          pendingCount: sql<number>`count(*) filter (where ${payments.status} = 'created')::int`,
+          pendingPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'created'), 0)::bigint`,
+          failedCount: sql<number>`count(*) filter (where ${payments.status} = 'failed')::int`,
+          failedPaise: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.status} = 'failed'), 0)::bigint`,
+          paidUsers: sql<number>`count(distinct ${payments.userId}) filter (where ${payments.status} = 'paid')::int`,
+        })
+        .from(payments),
+      [
+        {
+          rev30Paise: 0,
+          rev30Count: 0,
+          paidCount: 0,
+          paidPaise: 0,
+          pendingCount: 0,
+          pendingPaise: 0,
+          failedCount: 0,
+          failedPaise: 0,
+          paidUsers: 0,
+        },
+      ],
+      "paymentStats",
+    ),
+    safeQuery(
+      db
+        .select({
+          loggedInUsers: sql<number>`count(distinct ${session.userId})::int`,
+        })
+        .from(session),
+      [{ loggedInUsers: 0 }],
+      "sessionStats",
+    ),
+    safeQuery(
+      db
+        .select({
+          trialUsers: sql<number>`count(distinct ${featureTrials.userId})::int`,
+        })
+        .from(featureTrials),
+      [{ trialUsers: 0 }],
+      "trialStats",
+    ),
+    safeQuery(
+      db
+        .select({
+          day: sql<string>`to_char(${user.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`,
+          n: count(),
+        })
+        .from(user)
+        .where(gte(user.createdAt, since14))
+        .groupBy(sql`to_char(${user.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`),
+      [],
+      "dailySignupRows",
+    ),
+    safeQuery(
+      db
+        .select({
+          day: sql<string>`to_char(${session.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`,
+          n: count(),
+        })
+        .from(session)
+        .where(gte(session.createdAt, since14))
+        .groupBy(sql`to_char(${session.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`),
+      [],
+      "dailyLoginRows",
+    ),
   ]);
 
   const signupByDay = new Map(dailySignupRows.map((r) => [r.day, Number(r.n)]));

@@ -39,7 +39,20 @@ function OverviewSkeleton() {
 }
 
 async function AdminOverviewSection() {
-  const s = await adminOverview();
+  let s: Awaited<ReturnType<typeof adminOverview>>;
+  try {
+    s = await adminOverview();
+  } catch (err) {
+    console.error("[admin] AdminOverviewSection failed", err);
+    return (
+      <Card className="border-danger/30 bg-danger-soft/40 p-5">
+        <p className="text-sm font-semibold text-ink">Unable to load CRM metrics right now</p>
+        <p className="mt-1 text-xs text-muted">
+          A database query failed or timed out. Use the quick action tiles above or refresh the page to retry.
+        </p>
+      </Card>
+    );
+  }
   const totalEnvelopes = s.envelopes.reduce((a, r) => a + r.n, 0);
 
   return (
