@@ -46,6 +46,12 @@ export type DailyActivityPoint = {
   logins: number;
 };
 
+function toNum(v: unknown): number {
+  if (typeof v === "bigint") return Number(v);
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
 async function safeQuery<T>(promise: Promise<T>, fallback: T, label: string): Promise<T> {
   try {
     return await promise;
@@ -208,37 +214,37 @@ export async function adminOverview() {
   }
 
   return {
-    users: Number(userStats?.total ?? 0),
-    banned: Number(userStats?.banned ?? 0),
-    pendingVerifications: Number(advocateStats?.pending ?? 0),
-    verifiedAdvocates: Number(advocateStats?.verified ?? 0),
+    users: toNum(userStats?.total),
+    banned: toNum(userStats?.banned),
+    pendingVerifications: toNum(advocateStats?.pending),
+    verifiedAdvocates: toNum(advocateStats?.verified),
     aiToday: {
-      costMicros: Number(aiStats?.todayCost ?? 0),
-      queries: Number(aiStats?.todayQueries ?? 0),
-      users: Number(aiStats?.todayUsers ?? 0),
+      costMicros: toNum(aiStats?.todayCost),
+      queries: toNum(aiStats?.todayQueries),
+      users: toNum(aiStats?.todayUsers),
     },
     ai30: {
-      costMicros: Number(aiStats?.cost30 ?? 0),
-      queries: Number(aiStats?.queries30 ?? 0),
-      users: Number(aiStats?.users30 ?? 0),
+      costMicros: toNum(aiStats?.cost30),
+      queries: toNum(aiStats?.queries30),
+      users: toNum(aiStats?.users30),
     },
-    envelopes: envelopeRows.map((r) => ({ status: r.status, n: Number(r.n) })).sort((a, b) => b.n - a.n),
-    rightsOpen: Number(rightsStats?.open ?? 0),
-    rightsOverdue: Number(rightsStats?.overdue ?? 0),
+    envelopes: envelopeRows.map((r) => ({ status: r.status, n: toNum(r.n) })).sort((a, b) => b.n - a.n),
+    rightsOpen: toNum(rightsStats?.open),
+    rightsOverdue: toNum(rightsStats?.overdue),
     revenue30: {
-      paise: Number(paymentStats?.rev30Paise ?? 0),
-      payments: Number(paymentStats?.rev30Count ?? 0),
+      paise: toNum(paymentStats?.rev30Paise),
+      payments: toNum(paymentStats?.rev30Count),
     },
     paymentBreakdown: {
-      paid: { count: Number(paymentStats?.paidCount ?? 0), paise: Number(paymentStats?.paidPaise ?? 0) },
-      pending: { count: Number(paymentStats?.pendingCount ?? 0), paise: Number(paymentStats?.pendingPaise ?? 0) },
-      failed: { count: Number(paymentStats?.failedCount ?? 0), paise: Number(paymentStats?.failedPaise ?? 0) },
+      paid: { count: toNum(paymentStats?.paidCount), paise: toNum(paymentStats?.paidPaise) },
+      pending: { count: toNum(paymentStats?.pendingCount), paise: toNum(paymentStats?.pendingPaise) },
+      failed: { count: toNum(paymentStats?.failedCount), paise: toNum(paymentStats?.failedPaise) },
     },
     funnel: {
-      signedUp: Number(userStats?.total ?? 0),
-      loggedIn: Number(sessionStats?.loggedInUsers ?? 0),
-      trialUsers: Number(trialStats?.trialUsers ?? 0),
-      paidUsers: Number(paymentStats?.paidUsers ?? 0),
+      signedUp: toNum(userStats?.total),
+      loggedIn: toNum(sessionStats?.loggedInUsers),
+      trialUsers: toNum(trialStats?.trialUsers),
+      paidUsers: toNum(paymentStats?.paidUsers),
     },
     dailyActivity,
   };

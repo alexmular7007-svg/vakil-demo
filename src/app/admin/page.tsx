@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { CheckCircle2, CircleSlash } from "lucide-react";
 import { requireAdminPage } from "@/lib/admin/guard";
 import { features } from "@/lib/env";
@@ -39,6 +40,7 @@ function OverviewSkeleton() {
 }
 
 async function AdminOverviewSection() {
+  await connection();
   let s: Awaited<ReturnType<typeof adminOverview>>;
   try {
     s = await adminOverview();
