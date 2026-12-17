@@ -55,7 +55,17 @@ export function LoginForm() {
     });
     setPending(false);
     if (error) {
-      setError(error.status === 429 ? "Too many attempts. Wait a minute and try again." : error.message ?? "Sign-in failed.");
+      // One generic message for wrong email, wrong password or a blocked account, so the
+      // form never reveals which accounts exist.
+      setError(
+        error.status === 429
+          ? error.code === "ACCOUNT_LOCKED"
+            ? (error.message ?? "Too many failed attempts. Try again later.")
+            : "Too many attempts. Wait a minute and try again."
+          : error.status === 401 || error.status === 403
+            ? "Incorrect email or password."
+            : "Sign-in failed. Please try again.",
+      );
       return;
     }
     if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {

@@ -9,7 +9,11 @@ import { eq } from "drizzle-orm";
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const state = vi.hoisted(() => ({ disabled: "prs-billtrack,india_code" as string | undefined, extra: undefined as string | undefined }));
+// The High Court feeds share indiankanoon.org with the Supreme Court feed; the mock below
+// alternates 503/200 per host, so they are switched off to keep the retry checks exact.
+const HC_OFF = vi.hoisted(() => "indiankanoon-delhi,indiankanoon-bombay,indiankanoon-madras,indiankanoon-calcutta");
+const state = vi.hoisted(() => ({ disabled: undefined as string | undefined, extra: undefined as string | undefined }));
+state.disabled = `prs-billtrack,india_code,${HC_OFF}`;
 vi.mock("@/lib/env", () => ({
   env: {
     get DISABLED_UPDATE_SOURCES() {
@@ -130,7 +134,7 @@ describe("syncLegalUpdates", () => {
       expect(summary).toMatchObject({ skipped: ["india_code (disabled)"], disabled: ["india_code"] });
       expect(await db.select().from(syncRuns)).toEqual([]);
     } finally {
-      state.disabled = "prs-billtrack,india_code";
+      state.disabled = `prs-billtrack,india_code,${HC_OFF}`;
     }
   });
 });

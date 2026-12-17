@@ -2,7 +2,7 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { createAuthMiddleware, isAPIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { admin, twoFactor } from "better-auth/plugins";
 import { db } from "@/lib/db";
 import { account, authRateLimit, session, twoFactor as twoFactorTable, user, verification } from "@/lib/db/schema";
@@ -10,6 +10,7 @@ import { env, features } from "@/lib/env";
 import { sendEmail } from "@/lib/email";
 import { appendAudit } from "@/lib/audit";
 import { maskEmail } from "@/lib/utils";
+import { clearFailedSignIns, isAccountLocked, LOCKOUT_MAX_FAILURES, LOCKOUT_MESSAGE, recordFailedSignIn } from "@/lib/auth/lockout";
 
 const AUDITED_FAILURES = new Set(["/sign-in/email", "/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
 
@@ -117,7 +118,38 @@ export const auth = betterAuth({
   // Failed sign-ins and two-factor checks go to the audit log (email masked), so
   // password-guessing shows up in the admin console.
   hooks: {
+    // Per-account lockout (src/lib/auth/lockout.ts): refuse sign-in for an email that has
+    // reached the failure limit, whatever IP the attempt comes from.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/sign-in/email") return;
+      const email = typeof ctx.body?.email === "string" ? ctx.body.email : null;
+      if (email && (await isAccountLocked(email))) {
+        throw new APIError("TOO_MANY_REQUESTS", { message: LOCKOUT_MESSAGE, code: "ACCOUNT_LOCKED" });
+      }
+    }),
     after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email" && typeof ctx.body?.email === "string") {
+        const email = ctx.body.email;
+        const returned = ctx.context.returned;
+        if (isAPIError(returned)) {
+          // 429s (IP limit or lockout itself) are not password guesses; don't extend the lock.
+          if (returned.statusCode === 401) {
+            const failures = await recordFailedSignIn(email);
+            if (failures === LOCKOUT_MAX_FAILURES) {
+              await appendAudit({
+                action: "auth.account_locked",
+                actorRole: "anonymous",
+                entityType: "auth",
+                entityId: maskEmail(email),
+                ip: ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+                data: { failures },
+              });
+            }
+          }
+        } else {
+          await clearFailedSignIns(email);
+        }
+      }
       if (!AUDITED_FAILURES.has(ctx.path)) return;
       const returned = ctx.context.returned;
       if (!isAPIError(returned)) return;
