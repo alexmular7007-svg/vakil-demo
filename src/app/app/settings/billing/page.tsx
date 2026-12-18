@@ -9,7 +9,7 @@ import { addons, fairUsePolicy, findPlan, MAIN_PLAN_IDS, planById, plans, UPDATE
 import { getUpdatesAccess } from "@/lib/billing/entitlements";
 import { UpdatesAccessBadge } from "@/components/billing/updates-paywall";
 import { PAID_FEATURES } from "@/lib/billing/features";
-import { chargeFor, isPaidPlan } from "@/lib/payments/pricing";
+import { chargeFor, intervalLabel, isPaidPlan, purchasableIntervals } from "@/lib/payments/pricing";
 import { paymentsConfigured } from "@/lib/payments/provider";
 import { Alert, Badge, EmptyState, Table, Td, Th } from "@/components/ui/display";
 import { BillingPlans, type PlanCard } from "@/components/settings/billing-plans";
@@ -67,8 +67,8 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
     highlight: p.kind === "main" && Boolean(p.highlight),
     paid: isPaidPlan(p.id),
     perSeat: Boolean(p.perSeat),
-    month: chargeFor(p.id, "month"),
-    year: chargeFor(p.id, "year"),
+    // Only the billing periods this plan is actually sold for (Pro: monthly and 6 months).
+    prices: Object.fromEntries(purchasableIntervals(p.id).map((i) => [i, chargeFor(p.id, i)])),
   });
   const cards = plans.map(toCard);
   const addonCards = addons.map(toCard);
@@ -95,7 +95,7 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
             <p className="text-sm text-muted">{plan.tagline}</p>
             {sub ? (
               <p className="mt-3 text-sm text-ink-2">
-                Paid {sub.interval === "year" ? "yearly" : "monthly"} · valid until <strong className="text-ink">{formatDate(sub.periodEnd)}</strong>
+                Paid {intervalLabel(sub.interval)} · valid until <strong className="text-ink">{formatDate(sub.periodEnd)}</strong>
               </p>
             ) : !isPaidPlan(planId) ? (
               <p className="mt-3 text-sm text-ink-2">No payment needed.</p>
@@ -194,7 +194,7 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
                   <Td className="whitespace-nowrap">{formatDateTime(h.createdAt)}</Td>
                   <Td>
                     {findPlan(h.planId)?.name ?? "—"}
-                    {h.interval ? <span className="text-muted"> · {h.interval === "year" ? "yearly" : "monthly"}</span> : null}
+                    {h.interval ? <span className="text-muted"> · {intervalLabel(h.interval)}</span> : null}
                   </Td>
                   <Td className="text-right whitespace-nowrap">{formatINR(h.amountPaise)}</Td>
                   <Td>

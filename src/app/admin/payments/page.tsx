@@ -34,6 +34,7 @@ function normalizeStatus(raw: string): "" | "paid" | "created" | "failed" | "ref
 
 function formatInterval(interval: string | null): string {
   if (interval === "month") return "Monthly";
+  if (interval === "half_year") return "6 months";
   if (interval === "year") return "Yearly";
   return interval ?? "—";
 }

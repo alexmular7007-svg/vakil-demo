@@ -22,11 +22,19 @@ export type PlanCard = {
   /** Has a price; free plans show no checkout button. */
   paid: boolean;
   perSeat?: boolean;
-  month: { basePaise: number; gstPaise: number; totalPaise: number };
-  year: { basePaise: number; gstPaise: number; totalPaise: number };
+  /** The billing periods this plan can be bought for, with the exact charge for each. */
+  prices: Partial<Record<Interval, Price>>;
 };
 
-type Interval = "month" | "year";
+type Price = { basePaise: number; gstPaise: number; totalPaise: number };
+type Interval = "month" | "half_year" | "year";
+
+const INTERVALS: { value: Interval; tab: string; per: string; title: string }[] = [
+  { value: "month", tab: "Monthly", per: " / month", title: "monthly" },
+  { value: "half_year", tab: "6 months", per: " / 6 months", title: "6 months" },
+  { value: "year", tab: "Yearly", per: " / year", title: "yearly" },
+];
+const intervalInfo = (i: Interval) => INTERVALS.find((x) => x.value === i)!;
 
 export function BillingPlans({
   plans,
@@ -41,7 +49,9 @@ export function BillingPlans({
   paymentsEnabled: boolean;
   defaultMobile: string;
 }) {
-  const [interval, setBillingInterval] = useState<Interval>("month");
+  // Tabs for every period at least one plan is sold for.
+  const offered = INTERVALS.filter((i) => plans.some((p) => p.prices[i.value]));
+  const [interval, setBillingInterval] = useState<Interval>(offered[0]?.value ?? "month");
   const [checkoutPlan, setCheckoutPlan] = useState<PlanCard | null>(null);
   const [mobileError, setMobileError] = useState<string | null>(null);
   const [upi, setUpi] = useState<{ intent: string; qr: string | null } | null>(null);
@@ -92,10 +102,7 @@ export function BillingPlans({
     <div className="space-y-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <Tabs
-          tabs={[
-            { value: "month", label: "Monthly" },
-            { value: "year", label: "Yearly" },
-          ]}
+          tabs={offered.map((i) => ({ value: i.value, label: i.tab }))}
           value={interval}
           onChange={(v) => setBillingInterval(v as Interval)}
         />
@@ -104,7 +111,8 @@ export function BillingPlans({
 
       <div className={cn("grid grid-cols-1 gap-4", plans.length === 1 ? "max-w-md" : "md:grid-cols-3")}>
         {plans.map((p) => {
-          const price = p[interval];
+          const price = p.prices[interval];
+          const available = !p.paid || Boolean(price);
           const isCurrent = p.id === currentPlanId;
           const isSelected = p.id === selectedPlanId;
           return (
@@ -121,14 +129,30 @@ export function BillingPlans({
                 {isCurrent ? <Badge tone="success">{p.kind === "addon" ? "Active" : "Current plan"}</Badge> : p.highlight ? <Badge tone="accent">Recommended</Badge> : null}
               </div>
               <p className="mt-1 text-sm text-muted">{p.tagline}</p>
-              <p className="mt-4">
-                <span className="font-serif text-3xl font-semibold text-ink">{formatINR(price.basePaise)}</span>
-                <span className="text-sm text-muted">
-                  {!p.paid ? "" : interval === "year" ? " / year" : " / month"}
-                  {p.perSeat ? " per seat" : ""}
-                </span>
-              </p>
-              {p.paid ? <p className="text-xs text-muted">{formatINR(price.totalPaise)} incl. GST</p> : <p className="text-xs text-muted">Free forever</p>}
+              {!p.paid ? (
+                <>
+                  <p className="mt-4">
+                    <span className="font-serif text-3xl font-semibold text-ink">{formatINR(0)}</span>
+                  </p>
+                  <p className="text-xs text-muted">Free forever</p>
+                </>
+              ) : price ? (
+                <>
+                  <p className="mt-4">
+                    <span className="font-serif text-3xl font-semibold text-ink">{formatINR(price.basePaise)}</span>
+                    <span className="text-sm text-muted">
+                      {intervalInfo(interval).per}
+                      {p.perSeat ? " per seat" : ""}
+                    </span>
+                  </p>
+                  <p className="text-xs text-muted">{formatINR(price.totalPaise)} incl. GST</p>
+                </>
+              ) : (
+                <p className="mt-4 text-sm text-muted">
+                  Not sold {intervalInfo(interval).title}. Available:{" "}
+                  {INTERVALS.filter((i) => p.prices[i.value]).map((i) => i.title).join(", ")}.
+                </p>
+              )}
               <ul className="mt-4 flex-1 space-y-2">
                 {p.features.map((f) => (
                   <li key={f} className="flex gap-2 text-sm text-ink-2">
@@ -140,7 +164,7 @@ export function BillingPlans({
                 <Button
                   className="mt-5"
                   variant={p.highlight || isSelected ? "primary" : "outline"}
-                  disabled={!paymentsEnabled}
+                  disabled={!paymentsEnabled || !available}
                   onClick={() => {
                     setUpi(null);
                     setMobileError(null);
@@ -161,10 +185,10 @@ export function BillingPlans({
           setCheckoutPlan(null);
           setUpi(null);
         }}
-        title={checkoutPlan ? `${checkoutPlan.name}, ${interval === "year" ? "yearly" : "monthly"}` : ""}
+        title={checkoutPlan ? `${checkoutPlan.name}, ${intervalInfo(interval).title}` : ""}
         description="Pay by UPI through our payment partner."
       >
-        {checkoutPlan && checkoutPlan.paid ? (
+        {checkoutPlan && checkoutPlan.paid && checkoutPlan.prices[interval] ? (
           upi ? (
             <div className="grid gap-4 text-center">
               <p className="text-sm text-ink-2">Scan with any UPI app, or open your UPI app on this phone.</p>
@@ -193,15 +217,15 @@ export function BillingPlans({
               <dl className="grid gap-1.5 rounded-lg bg-surface-2 p-4 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-ink-2">Plan price</dt>
-                  <dd className="text-ink">{formatINR(checkoutPlan[interval].basePaise)}</dd>
+                  <dd className="text-ink">{formatINR(checkoutPlan.prices[interval]!.basePaise)}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-ink-2">GST (18%)</dt>
-                  <dd className="text-ink">{formatINR(checkoutPlan[interval].gstPaise)}</dd>
+                  <dd className="text-ink">{formatINR(checkoutPlan.prices[interval]!.gstPaise)}</dd>
                 </div>
                 <div className="mt-1 flex justify-between border-t border-border pt-2 font-semibold">
                   <dt className="text-ink">Total</dt>
-                  <dd className="text-ink">{formatINR(checkoutPlan[interval].totalPaise)}</dd>
+                  <dd className="text-ink">{formatINR(checkoutPlan.prices[interval]!.totalPaise)}</dd>
                 </div>
               </dl>
               <Field label="Mobile number for the UPI request" htmlFor="mobile" error={mobileError}>
@@ -217,7 +241,7 @@ export function BillingPlans({
                 </Button>
                 <Button type="submit" disabled={pending}>
                   {pending ? <Loader2 className="animate-spin" /> : <ExternalLink />}
-                  Pay {formatINR(checkoutPlan[interval].totalPaise)}
+                  Pay {formatINR(checkoutPlan.prices[interval]!.totalPaise)}
                 </Button>
               </div>
             </form>

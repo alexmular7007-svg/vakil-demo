@@ -21,7 +21,7 @@ const checkoutSchema = z
   .object({
     // Validated against the catalogue: only plans with a price can be bought.
     planId: z.enum(PAID_PLAN_IDS, "Choose a plan."),
-    interval: z.enum(BILLING_INTERVALS, "Choose monthly or yearly."),
+    interval: z.enum(BILLING_INTERVALS, "Choose a billing period."),
     mobile: z
       .string()
       .trim()

@@ -31,8 +31,13 @@ export type Plan = {
   kind: "main" | "addon";
   name: string;
   tagline: string;
-  /** Integer paise before GST. A plan with both prices 0 is free and cannot be bought. */
+  /**
+   * Integer paise before GST, per billing period. 0 (or absent) means the plan cannot be
+   * bought for that period; a plan with every price 0 is free.
+   */
   pricePaiseMonth: number;
+  /** Six months, paid at once. */
+  pricePaiseHalfYear?: number;
   pricePaiseYear: number;
   highlight?: boolean;
   /** Priced per seat (shown as "per seat"). */
@@ -75,8 +80,10 @@ export const plans: Plan[] = [
     kind: "main",
     name: "Advocate Pro",
     tagline: "Unlimited questions for practising advocates",
-    pricePaiseMonth: 99900,
-    pricePaiseYear: 999000,
+    // ₹49 a month or ₹299 for six months, plus GST. No yearly option.
+    pricePaiseMonth: 4900,
+    pricePaiseHalfYear: 29900,
+    pricePaiseYear: 0,
     highlight: true,
     features: [
       "Unlimited standard AI questions (fair use)",
@@ -180,9 +187,18 @@ export function isPlanId(id: unknown): id is PlanId {
   return findPlan(id) !== undefined;
 }
 
-/** A plan costs money when either price is above zero. */
+export type PlanInterval = "month" | "half_year" | "year";
+
+/** Price before GST for one billing period (0 = not sold for that period). */
+export function basePricePaise(p: Plan, interval: PlanInterval): number {
+  if (interval === "year") return p.pricePaiseYear;
+  if (interval === "half_year") return p.pricePaiseHalfYear ?? 0;
+  return p.pricePaiseMonth;
+}
+
+/** A plan costs money when any of its prices is above zero. */
 export function planIsPaid(p: Plan): boolean {
-  return p.pricePaiseMonth > 0 || p.pricePaiseYear > 0;
+  return p.pricePaiseMonth > 0 || (p.pricePaiseHalfYear ?? 0) > 0 || p.pricePaiseYear > 0;
 }
 
 /** Plans that bundle a paid feature, in catalogue order. */

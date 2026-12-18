@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BellRing, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, IconTile } from "@/components/ui/display";
-import { addons, fairUsePolicy, plans, UPDATES_TRIAL_DAYS } from "@/lib/plans";
+import { addons, fairUsePolicy, planIsPaid, plans, UPDATES_TRIAL_DAYS } from "@/lib/plans";
 import { cn, formatINR } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -17,7 +17,7 @@ export default function PricingPage() {
     <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
       <div className="mx-auto max-w-2xl text-center">
         <h1 className="font-serif text-4xl font-semibold tracking-tight text-ink sm:text-5xl">Simple, honest pricing</h1>
-        <p className="mt-4 text-ink-2">Prices in Indian rupees, plus 18% GST. Pay monthly or save about two months with yearly billing.</p>
+        <p className="mt-4 text-ink-2">Prices in Indian rupees, plus 18% GST. Pay monthly, or pay for six months or a year at once and save.</p>
       </div>
       <div className="mt-12 grid gap-5 lg:grid-cols-3">
         {plans.map((p) => (
@@ -37,11 +37,19 @@ export default function PricingPage() {
               <span className="font-serif text-4xl font-semibold text-ink">{formatINR(p.pricePaiseMonth)}</span>
               <span className="text-sm text-muted"> / month{p.id === "chambers" ? " per seat" : ""}</span>
             </p>
-            {p.pricePaiseYear > 0 ? (
-              <p className="mt-1 text-sm text-muted">or {formatINR(p.pricePaiseYear)} billed yearly</p>
-            ) : (
+            {!planIsPaid(p) ? (
               <p className="mt-1 text-sm text-muted">Free forever</p>
-            )}
+            ) : (p.pricePaiseHalfYear ?? 0) > 0 || p.pricePaiseYear > 0 ? (
+              <p className="mt-1 text-sm text-muted">
+                or{" "}
+                {[
+                  (p.pricePaiseHalfYear ?? 0) > 0 ? `${formatINR(p.pricePaiseHalfYear ?? 0)} for 6 months` : null,
+                  p.pricePaiseYear > 0 ? `${formatINR(p.pricePaiseYear)} billed yearly` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" or ")}
+              </p>
+            ) : null}
             <ul className="mt-6 flex-1 space-y-2.5">
               {p.features.map((f) => (
                 <li key={f} className="flex gap-2.5 text-sm text-ink-2">
