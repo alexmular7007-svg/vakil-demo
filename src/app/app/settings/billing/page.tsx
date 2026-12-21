@@ -9,8 +9,10 @@ import { addons, fairUsePolicy, findPlan, MAIN_PLAN_IDS, planById, plans, UPDATE
 import { getUpdatesAccess } from "@/lib/billing/entitlements";
 import { UpdatesAccessBadge } from "@/components/billing/updates-paywall";
 import { PAID_FEATURES } from "@/lib/billing/features";
+import { env, features } from "@/lib/env";
 import { chargeFor, intervalLabel, isPaidPlan, purchasableIntervals } from "@/lib/payments/pricing";
 import { paymentsConfigured } from "@/lib/payments/provider";
+import type { DirectUpiConfig } from "@/lib/payments/direct-upi";
 import { Alert, Badge, EmptyState, Table, Td, Th } from "@/components/ui/display";
 import { BillingPlans, type PlanCard } from "@/components/settings/billing-plans";
 import { SettingsSection } from "@/components/settings/section";
@@ -57,6 +59,13 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
   const { dailySoftCap, dailyHardCap } = plan.limits;
   const softPct = Math.min(100, Math.round((used / Math.max(1, dailySoftCap)) * 100));
   const enabled = paymentsConfigured();
+  const directUpi: DirectUpiConfig | null = features.directUpi
+    ? {
+        upiId: env.DIRECT_UPI_ID ?? null,
+        payeeName: env.DIRECT_UPI_PAYEE_NAME,
+        qrUrl: env.DIRECT_UPI_QR_URL ?? null,
+      }
+    : null;
 
   const toCard = (p: Plan): PlanCard => ({
     id: p.id,
@@ -133,7 +142,7 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
       </SettingsSection>
 
       <SettingsSection title="Plans" description={fairUsePolicy} id="plans">
-        {!enabled ? (
+        {!enabled && !directUpi ? (
           <Alert tone="warning" title="Online payments are not configured yet" className="mb-5">
             Plans can be compared here, but checkout is switched off until the payment partner is connected. Nothing is
             charged and no plan changes from this page.
@@ -141,8 +150,7 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
         ) : null}
         {awaiting.length > 0 ? (
           <Alert tone="info" className="mb-5">
-            {awaiting.length === 1 ? "One payment is" : `${awaiting.length} payments are`} awaiting confirmation from the
-            payment partner.
+            {awaiting.length === 1 ? "One payment is" : `${awaiting.length} payments are`} awaiting confirmation.
           </Alert>
         ) : null}
         <BillingPlans
@@ -150,6 +158,7 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
           currentPlanId={planId}
           selectedPlanId={selectedPlanId && findPlan(selectedPlanId)?.kind === "main" ? selectedPlanId : null}
           paymentsEnabled={enabled}
+          directUpi={directUpi}
           defaultMobile={(me?.phone ?? "").replace(/^\+91/, "")}
         />
       </SettingsSection>
@@ -169,6 +178,7 @@ async function BillingSettingsPageContent({ searchParams }: { searchParams: Sear
             currentPlanId={updatesAccess.status === "paid" && updatesAccess.via === updatesAddon ? updatesAddon : ""}
             selectedPlanId={selectedPlanId && findPlan(selectedPlanId)?.kind === "addon" ? selectedPlanId : null}
             paymentsEnabled={enabled}
+            directUpi={directUpi}
             defaultMobile={(me?.phone ?? "").replace(/^\+91/, "")}
           />
         )}

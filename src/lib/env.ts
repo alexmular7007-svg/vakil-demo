@@ -118,6 +118,11 @@ const schema = z.object({
   // Default: YOUPI when it is configured, otherwise CGPEY.
   PAYMENT_PROVIDER: z.preprocess(blank, z.enum(["youpi", "cgpey"]).optional()),
 
+  // Direct manual UPI QR / UPI ID option (shown alongside the payment gateway).
+  DIRECT_UPI_ID: optional,
+  DIRECT_UPI_PAYEE_NAME: z.preprocess(blank, z.string().trim().max(80).default("Vaakil AI")),
+  DIRECT_UPI_QR_URL: optional,
+
   // Licensed Aadhaar eSign aggregator (Leegality, Digio, SignDesk, emSigner, Zoho Sign, Setu...)
   ESIGN_PROVIDER: z.enum(["none", "leegality", "digio", "signdesk", "emsigner", "zoho", "setu"]).default("none"),
   ESIGN_API_KEY: optional,
@@ -166,6 +171,7 @@ export const features = {
   cgpeyKyc: Boolean(raw.CGPEY_MERCHANT_ID && raw.CGPEY_API_KEY && raw.CGPEY_API_SECRET),
   cgpeyPayments: Boolean(raw.CGPEY_API_KEY && raw.CGPEY_API_SECRET && raw.CGPEY_WEBHOOK_SECRET),
   youpiPayments: Boolean(raw.YOUPI_API_URL && raw.YOUPI_MERCHANT_ID && raw.YOUPI_MERCHANT_API_KEY && raw.YOUPI_WEBHOOK_SECRET),
+  directUpi: Boolean(raw.DIRECT_UPI_ID || raw.DIRECT_UPI_QR_URL),
   aadhaarEsign: raw.ESIGN_PROVIDER !== "none" && Boolean(raw.ESIGN_API_KEY),
   directory: Boolean(raw.DIRECTORY_SUPABASE_URL && raw.DIRECTORY_SUPABASE_KEY),
   updatesCron: Boolean(raw.CRON_SECRET),
