@@ -28,7 +28,7 @@ export const RECIPIENT_STATUSES = ["PENDING", "SENT", "VIEWED", "APPROVED", "SIG
 export const SIGNATURE_TYPES = ["electronic", "aadhaar"] as const;
 
 export const SUBSCRIPTION_STATUSES = ["active", "past_due", "cancelled"] as const;
-export const BILLING_INTERVALS = ["month", "year"] as const;
+export const BILLING_INTERVALS = ["month", "half_year", "year"] as const;
 export const PAYMENT_STATUSES = ["created", "paid", "failed"] as const;
 
 export const UPDATE_KINDS = ["act", "amendment", "bill", "ordinance", "notification", "judgment", "news"] as const;

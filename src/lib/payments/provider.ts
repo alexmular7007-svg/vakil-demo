@@ -1,9 +1,29 @@
 import "server-only";
 import { env, features } from "@/lib/env";
 
-/** Checkout needs the API key + secret, the webhook secret and the merchant id. */
-export function paymentsConfigured() {
+export type PaymentProviderId = "youpi" | "cgpey";
+
+function cgpeyReady() {
   return features.cgpeyPayments && Boolean(env.CGPEY_MERCHANT_ID);
+}
+
+/**
+ * The provider new checkouts use. PAYMENT_PROVIDER picks one explicitly; otherwise YOUPI
+ * when it is configured, then CGPEY. Null when the chosen provider is not configured.
+ * Webhooks are per provider (/api/webhooks/youpi, /api/webhooks/payments), so payments
+ * started with one provider still complete after switching to the other.
+ */
+export function activePaymentProvider(): PaymentProviderId | null {
+  const wanted = env.PAYMENT_PROVIDER;
+  if (wanted === "youpi") return features.youpiPayments ? "youpi" : null;
+  if (wanted === "cgpey") return cgpeyReady() ? "cgpey" : null;
+  if (features.youpiPayments) return "youpi";
+  return cgpeyReady() ? "cgpey" : null;
+}
+
+/** Checkout needs the provider's keys, its webhook secret and the merchant id. */
+export function paymentsConfigured() {
+  return activePaymentProvider() !== null;
 }
 
 /**
@@ -59,7 +79,8 @@ export class PaymentsNotConfiguredError extends Error {
 export class PaymentProviderError extends Error {}
 
 export async function getPaymentProvider(): Promise<PaymentProvider> {
-  if (!paymentsConfigured()) throw new PaymentsNotConfiguredError();
-  const { cgpeyPayments } = await import("./cgpey");
-  return cgpeyPayments;
+  const id = activePaymentProvider();
+  if (id === "youpi") return (await import("./youpi")).youpiPayments;
+  if (id === "cgpey") return (await import("./cgpey")).cgpeyPayments;
+  throw new PaymentsNotConfiguredError();
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chargeFor, isPaidPlan, planGroup } from "./pricing";
+import { addInterval, chargeFor, intervalLabel, isPaidPlan, planGroup, purchasableIntervals } from "./pricing";
 import { MAIN_PLAN_IDS, PLANS_WITH_UPDATES, UPDATES_TRIAL_DAYS, planById } from "@/lib/plans";
 
 describe("plans and add-ons", () => {
@@ -22,5 +22,15 @@ describe("plans and add-ons", () => {
     expect(PLANS_WITH_UPDATES).toEqual(expect.arrayContaining(["pro", "chambers", "updates"]));
     expect(PLANS_WITH_UPDATES).not.toContain("free");
     expect(UPDATES_TRIAL_DAYS).toBe(15);
+  });
+
+  it("sells Advocate Pro monthly and for six months, and extends by the right period", () => {
+    expect(purchasableIntervals("pro")).toEqual(["month", "half_year"]);
+    expect(purchasableIntervals("free")).toEqual([]);
+    const from = new Date("2026-12-18T10:00:00Z");
+    expect(addInterval(from, "month").toISOString()).toBe("2027-01-18T10:00:00.000Z");
+    expect(addInterval(from, "half_year").toISOString()).toBe("2027-06-18T10:00:00.000Z");
+    expect(addInterval(from, "year").toISOString()).toBe("2027-12-18T10:00:00.000Z");
+    expect(intervalLabel("half_year")).toBe("6 months");
   });
 });

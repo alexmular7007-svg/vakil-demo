@@ -1,0 +1,2 @@
+ALTER TABLE "billing"."subscriptions" DROP CONSTRAINT "subscriptions_interval_ck";--> statement-breakpoint
+ALTER TABLE "billing"."subscriptions" ADD CONSTRAINT "subscriptions_interval_ck" CHECK ("billing"."subscriptions"."interval" in ('month', 'half_year', 'year'));

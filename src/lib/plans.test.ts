@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  basePricePaise,
+  planIsPaid,
   MAIN_PLAN_IDS,
   PAID_PLAN_IDS,
   PLANS_WITH_UPDATES,
@@ -42,11 +44,16 @@ describe("plan catalogue", () => {
 
   it("has non-negative integer prices, and a year never costs more than 12 months", () => {
     for (const p of allPlans) {
-      expect(Number.isInteger(p.pricePaiseMonth) && p.pricePaiseMonth >= 0, `${p.id} monthly`).toBe(true);
-      expect(Number.isInteger(p.pricePaiseYear) && p.pricePaiseYear >= 0, `${p.id} yearly`).toBe(true);
+      const half = p.pricePaiseHalfYear ?? 0;
+      for (const [label, v] of [["monthly", p.pricePaiseMonth], ["6 months", half], ["yearly", p.pricePaiseYear]] as const) {
+        expect(Number.isInteger(v) && v >= 0, `${p.id} ${label}`).toBe(true);
+      }
+      // A paid plan is always sold monthly; longer periods are optional (0 = not sold).
+      if (planIsPaid(p)) expect(p.pricePaiseMonth, `${p.id} has a monthly price`).toBeGreaterThan(0);
+      // Six months is not required to be cheaper: Pro is ₹299 vs 6 x ₹49 = ₹294 by
+      // decision (2026-12-18). It must still be sold only alongside a monthly price.
+      if (half > 0) expect(p.pricePaiseMonth, `${p.id} 6 months needs a monthly price`).toBeGreaterThan(0);
       expect(p.pricePaiseYear, `${p.id} yearly <= 12 x monthly`).toBeLessThanOrEqual(12 * p.pricePaiseMonth);
-      // A paid plan is paid for both intervals (no free year of a paid plan).
-      expect(p.pricePaiseMonth > 0, `${p.id} prices agree`).toBe(p.pricePaiseYear > 0);
     }
   });
 
@@ -93,13 +100,21 @@ describe("plan catalogue", () => {
     for (const id of PAID_PLAN_IDS) {
       for (const interval of BILLING_INTERVALS) {
         const c = chargeFor(id, interval);
-        expect(c.basePaise).toBe(interval === "year" ? planById[id].pricePaiseYear : planById[id].pricePaiseMonth);
+        expect(c.basePaise).toBe(basePricePaise(planById[id], interval));
         expect(c.gstPaise).toBe(Math.round(c.basePaise * 0.18));
         expect(c.totalPaise).toBe(c.basePaise + c.gstPaise);
         expect(Number.isInteger(c.totalPaise)).toBe(true);
-        expect(isPurchasable(id, interval)).toBe(true);
+        // A period priced at 0 is simply not sold for that plan.
+        expect(isPurchasable(id, interval)).toBe(c.basePaise > 0);
       }
+      expect(BILLING_INTERVALS.some((i) => isPurchasable(id, i)), `${id} can be bought`).toBe(true);
     }
+  });
+
+  it("prices Advocate Pro at ₹49 a month and ₹299 for six months, plus GST", () => {
+    expect(chargeFor("pro", "month")).toMatchObject({ basePaise: 4900, gstPaise: 882, totalPaise: 5782 });
+    expect(chargeFor("pro", "half_year")).toMatchObject({ basePaise: 29900, gstPaise: 5382, totalPaise: 35282 });
+    expect(isPurchasable("pro", "year")).toBe(false);
   });
 
   it("has at most one highlighted plan", () => {

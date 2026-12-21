@@ -1,5 +1,5 @@
 import { BILLING_INTERVALS } from "@/lib/db/schema/enums";
-import { MAIN_PLAN_IDS, findPlan, planById, planIsPaid, type PlanId } from "@/lib/plans";
+import { MAIN_PLAN_IDS, basePricePaise, findPlan, planById, planIsPaid, type PlanId } from "@/lib/plans";
 
 export type BillingInterval = (typeof BILLING_INTERVALS)[number];
 
@@ -10,8 +10,7 @@ export type Charge = { planId: PlanId; interval: BillingInterval; basePaise: num
 
 /** The exact amount a checkout charges and the webhook must confirm. Single source of truth. */
 export function chargeFor(planId: PlanId, interval: BillingInterval): Charge {
-  const plan = planById[planId];
-  const basePaise = interval === "year" ? plan.pricePaiseYear : plan.pricePaiseMonth;
+  const basePaise = basePricePaise(planById[planId], interval);
   const gstPaise = Math.round(basePaise * GST_RATE);
   return { planId, interval, basePaise, gstPaise, totalPaise: basePaise + gstPaise };
 }
@@ -41,10 +40,20 @@ export function planGroup(planId: string): PlanId[] {
   return plan.kind === "addon" ? [plan.id] : [...MAIN_PLAN_IDS];
 }
 
-/** Adds one billing period to a date (calendar month or year). */
+/** Adds one billing period to a date (calendar month, six months or year). */
 export function addInterval(from: Date, interval: BillingInterval): Date {
   const d = new Date(from);
   if (interval === "year") d.setFullYear(d.getFullYear() + 1);
-  else d.setMonth(d.getMonth() + 1);
+  else d.setMonth(d.getMonth() + (interval === "half_year" ? 6 : 1));
   return d;
+}
+
+/** "monthly" / "6 months" / "yearly", for descriptions, receipts and history. */
+export function intervalLabel(interval: string | null | undefined): string {
+  return interval === "year" ? "yearly" : interval === "half_year" ? "6 months" : "monthly";
+}
+
+/** The billing periods a plan can be bought for, in display order. */
+export function purchasableIntervals(planId: string): BillingInterval[] {
+  return BILLING_INTERVALS.filter((i) => isPurchasable(planId, i));
 }

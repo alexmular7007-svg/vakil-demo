@@ -19,6 +19,7 @@ const integrations = [
   { key: "email", label: "Email (Resend or SMTP / Gmail)", on: () => features.email },
   { key: "google", label: "Sign in with Google", on: () => features.googleSignIn },
   { key: "payments", label: "CGPEY payments", on: () => paymentsConfigured() },
+  { key: "directUpi", label: "Direct UPI / QR", on: () => features.directUpi },
   { key: "kyc", label: "CGPEY KYC", on: () => features.cgpeyKyc },
   { key: "esign", label: "Aadhaar eSign aggregator", on: () => features.aadhaarEsign },
 ];

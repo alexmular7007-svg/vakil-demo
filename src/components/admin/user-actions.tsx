@@ -130,7 +130,7 @@ export function UserActions({
                     <div className="min-w-0">
                       <p className="font-medium text-ink">{ap.planName}</p>
                       <p className="text-xs text-muted">
-                        {ap.interval === "year" ? "Yearly" : "Monthly"} · until {formatDate(ap.periodEnd)} · via {ap.provider}
+                        {ap.interval === "year" ? "Yearly" : ap.interval === "half_year" ? "6 months" : "Monthly"} · until {formatDate(ap.periodEnd)} · via {ap.provider}
                       </p>
                     </div>
                     <Button
@@ -199,6 +199,7 @@ export function UserActions({
                 disabled={pending}
               >
                 <option value="month">Monthly (1 month)</option>
+                <option value="half_year">6 months</option>
                 <option value="year">Yearly (1 year)</option>
               </Select>
             </Field>

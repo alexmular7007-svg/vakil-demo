@@ -57,6 +57,13 @@
       "when": 1795930661006,
       "tag": "0007_advocate_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797574527612,
+      "tag": "0008_billing_half_year",
+      "breakpoints": true
     }
   ]
 }

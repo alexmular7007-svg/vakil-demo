@@ -102,12 +102,12 @@ function begin(planId: string, interval: string, now?: Date) {
 
 describe("beginCheckout", () => {
   it("creates one pending payment for the catalogue amount", async () => {
-    const r = await begin("pro", "year");
-    const charge = m.pricing.chargeFor("pro", "year");
+    const r = await begin("pro", "half_year");
+    const charge = m.pricing.chargeFor("pro", "half_year");
     expect(r).toMatchObject({ reused: false, amountPaise: charge.totalPaise, redirectUrl: `https://pay.example/checkout/${r.orderId}`, upiIntent: null });
     expect(state.calls).toEqual([expect.objectContaining({ orderId: r.orderId, amountPaise: charge.totalPaise, payerMobile: "9876543210" })]);
     const [p] = await myPayments();
-    expect(p).toMatchObject({ id: r.paymentId, planId: "pro", interval: "year", amountPaise: charge.totalPaise, status: "created", provider: "fakepay", providerOrderId: r.orderId });
+    expect(p).toMatchObject({ id: r.paymentId, planId: "pro", interval: "half_year", amountPaise: charge.totalPaise, status: "created", provider: "fakepay", providerOrderId: r.orderId });
   });
 
   it("refuses plans and intervals outside the catalogue", async () => {
@@ -117,6 +117,8 @@ describe("beginCheckout", () => {
       ["constructor", "month"],
       ["pro", "week"],
       ["pro", ""],
+      // Advocate Pro is sold monthly and for six months only.
+      ["pro", "year"],
     ]) {
       await expect(begin(plan, interval), `${plan}/${interval}`).rejects.toThrow(m.action.ActionError);
     }
@@ -139,7 +141,7 @@ describe("beginCheckout", () => {
   it("starts a new payment for another plan or interval, or after the reuse window", async () => {
     const t0 = new Date();
     const a = await begin("pro", "month", t0);
-    const b = await begin("pro", "year", t0);
+    const b = await begin("pro", "half_year", t0);
     const c = await begin("chambers", "month", t0);
     const d = await begin("pro", "month", new Date(t0.getTime() + (m.checkout.CHECKOUT_REUSE_MINUTES + 1) * 60_000));
     expect(new Set([a.orderId, b.orderId, c.orderId, d.orderId]).size).toBe(4);

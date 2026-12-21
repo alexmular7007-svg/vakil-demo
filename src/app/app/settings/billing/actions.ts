@@ -1,14 +1,19 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUser, requestIp } from "@/lib/auth/dal";
-import { env } from "@/lib/env";
+import { db } from "@/lib/db";
+import { payments } from "@/lib/db/schema";
+import { appendAudit } from "@/lib/audit";
+import { env, features } from "@/lib/env";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { fail, ok, toActionError, type ActionResult } from "@/lib/action";
+import { ActionError, fail, ok, toActionError, type ActionResult } from "@/lib/action";
 import { BILLING_INTERVALS } from "@/lib/db/schema/enums";
 import { PAID_PLAN_IDS } from "@/lib/plans";
-import { isPurchasable } from "@/lib/payments/pricing";
+import { chargeFor, isPurchasable } from "@/lib/payments/pricing";
 import { beginCheckout } from "@/lib/payments/checkout";
 import {
   PaymentProviderError,
@@ -21,7 +26,7 @@ const checkoutSchema = z
   .object({
     // Validated against the catalogue: only plans with a price can be bought.
     planId: z.enum(PAID_PLAN_IDS, "Choose a plan."),
-    interval: z.enum(BILLING_INTERVALS, "Choose monthly or yearly."),
+    interval: z.enum(BILLING_INTERVALS, "Choose a billing period."),
     mobile: z
       .string()
       .trim()
@@ -64,6 +69,78 @@ export async function startCheckout(input: z.input<typeof checkoutSchema>): Prom
     return ok({ redirectUrl: started.redirectUrl, upiIntent: started.upiIntent, orderId: started.orderId });
   } catch (err) {
     if (err instanceof PaymentsNotConfiguredError || err instanceof PaymentProviderError) return fail(err.message);
+    return toActionError(err);
+  }
+}
+
+const directUpiSchema = z
+  .object({
+    planId: z.enum(PAID_PLAN_IDS, "Choose a plan."),
+    interval: z.enum(BILLING_INTERVALS, "Choose a billing period."),
+    utr: z
+      .string()
+      .trim()
+      .transform((v) => v.replace(/\s+/g, "").toUpperCase())
+      .refine((v) => /^[A-Z0-9-]{8,40}$/.test(v), "Enter the valid 12-digit UTR / UPI reference number."),
+  })
+  .refine((v) => isPurchasable(v.planId, v.interval), { message: "That plan is not available.", path: ["planId"] });
+
+export async function submitDirectUpiPayment(
+  input: z.input<typeof directUpiSchema>,
+): Promise<ActionResult<{ orderId: string; utr: string }>> {
+  const user = await getCurrentUser();
+  if (!user) return fail("Please sign in.");
+  if (!features.directUpi) return fail("Direct UPI payment is not configured yet.");
+  try {
+    const { planId, interval, utr } = directUpiSchema.parse(input);
+    await enforceRateLimit(`direct_upi:${user.id}`, 5, 10 * 60);
+    const charge = chargeFor(planId, interval);
+
+    const [dup] = await db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.provider, "direct_upi"),
+          eq(payments.providerPaymentId, utr),
+          inArray(payments.status, ["created", "paid"]),
+        ),
+      )
+      .limit(1);
+    if (dup) {
+      throw new ActionError("This UTR / reference number has already been submitted.");
+    }
+
+    const orderId = `VKL_UPI_${Date.now().toString(36).toUpperCase()}_${randomBytes(3).toString("hex").toUpperCase()}`;
+    const [row] = await db
+      .insert(payments)
+      .values({
+        userId: user.id,
+        planId,
+        interval,
+        amountPaise: charge.totalPaise,
+        currency: "INR",
+        provider: "direct_upi",
+        providerOrderId: orderId,
+        providerPaymentId: utr,
+        status: "created",
+      })
+      .returning({ id: payments.id });
+
+    await appendAudit({
+      action: "billing.direct_upi_submitted",
+      actorId: user.id,
+      actorRole: user.role,
+      entityType: "payment",
+      entityId: row.id,
+      ip: await requestIp().catch(() => null),
+      data: { orderId, planId, interval, amountPaise: charge.totalPaise, utr },
+    });
+
+    revalidatePath("/app/settings/billing");
+    revalidatePath("/admin/payments");
+    return ok({ orderId, utr });
+  } catch (err) {
     return toActionError(err);
   }
 }

@@ -6,7 +6,8 @@ import { appendAudit } from "@/lib/audit";
 import { ActionError } from "@/lib/action";
 import { randomToken } from "@/lib/crypto";
 import { planById } from "@/lib/plans";
-import { chargeFor, isPaidPlan, isPurchasable, type BillingInterval } from "./pricing";
+import { chargeFor, intervalLabel, isPaidPlan, isPurchasable, type BillingInterval } from "./pricing";
+import { allowedCheckoutUrl } from "./youpi";
 import type { CreatePaymentResult, PaymentProvider } from "./provider";
 
 /**
@@ -127,7 +128,7 @@ export async function beginCheckout(input: BeginCheckoutInput): Promise<Checkout
       payerName: user.name,
       payerMobile: input.mobile,
       payerEmail: user.email,
-      description: `${planById[planId].name} (${interval === "year" ? "yearly" : "monthly"})`,
+      description: `${planById[planId].name} (${intervalLabel(interval)})`,
       returnUrl: input.returnUrl(orderId),
     });
   } catch (err) {
@@ -170,9 +171,12 @@ function newOrderId(now: Date) {
   return `VAK${now.getTime().toString(36).toUpperCase()}${randomToken(6).replace(/[^A-Za-z0-9]/g, "")}`.slice(0, 40);
 }
 
-/** Only https pages and upi: intents are ever handed to the browser. */
+/**
+ * Only https pages and upi: intents are ever handed to the browser (plus a gateway on
+ * localhost outside production, for a local YOUPI test install).
+ */
 function cleanTarget(v: { redirectUrl?: unknown; upiIntent?: unknown } | null | undefined): CheckoutTarget | null {
-  const redirectUrl = typeof v?.redirectUrl === "string" && /^https:\/\//i.test(v.redirectUrl) ? v.redirectUrl : null;
+  const redirectUrl = allowedCheckoutUrl(v?.redirectUrl);
   const upiIntent = typeof v?.upiIntent === "string" && /^upi:/i.test(v.upiIntent) ? v.upiIntent : null;
   return redirectUrl || upiIntent ? { redirectUrl, upiIntent } : null;
 }
