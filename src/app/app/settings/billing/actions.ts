@@ -80,14 +80,18 @@ const directUpiSchema = z
     utr: z
       .string()
       .trim()
-      .transform((v) => v.replace(/\s+/g, "").toUpperCase())
-      .refine((v) => /^[A-Z0-9-]{8,40}$/.test(v), "Enter the valid 12-digit UTR / UPI reference number."),
+      .optional()
+      .transform((v) => {
+        const clean = (v ?? "").replace(/\s+/g, "").toUpperCase();
+        return clean === "" ? null : clean;
+      })
+      .refine((v) => v === null || /^[A-Z0-9-]{6,40}$/.test(v), "Enter a valid UTR / reference number, or leave it blank."),
   })
   .refine((v) => isPurchasable(v.planId, v.interval), { message: "That plan is not available.", path: ["planId"] });
 
 export async function submitDirectUpiPayment(
   input: z.input<typeof directUpiSchema>,
-): Promise<ActionResult<{ orderId: string; utr: string }>> {
+): Promise<ActionResult<{ orderId: string; utr: string | null }>> {
   const user = await getCurrentUser();
   if (!user) return fail("Please sign in.");
   if (!features.directUpi) return fail("Direct UPI payment is not configured yet.");
@@ -96,19 +100,21 @@ export async function submitDirectUpiPayment(
     await enforceRateLimit(`direct_upi:${user.id}`, 5, 10 * 60);
     const charge = chargeFor(planId, interval);
 
-    const [dup] = await db
-      .select({ id: payments.id })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.provider, "direct_upi"),
-          eq(payments.providerPaymentId, utr),
-          inArray(payments.status, ["created", "paid"]),
-        ),
-      )
-      .limit(1);
-    if (dup) {
-      throw new ActionError("This UTR / reference number has already been submitted.");
+    if (utr) {
+      const [dup] = await db
+        .select({ id: payments.id })
+        .from(payments)
+        .where(
+          and(
+            eq(payments.provider, "direct_upi"),
+            eq(payments.providerPaymentId, utr),
+            inArray(payments.status, ["created", "paid"]),
+          ),
+        )
+        .limit(1);
+      if (dup) {
+        throw new ActionError("This UTR / reference number has already been submitted.");
+      }
     }
 
     const orderId = `VKL_UPI_${Date.now().toString(36).toUpperCase()}_${randomBytes(3).toString("hex").toUpperCase()}`;

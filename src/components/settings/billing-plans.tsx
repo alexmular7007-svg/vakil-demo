@@ -59,7 +59,7 @@ export function BillingPlans({
   const [method, setMethod] = useState<"online" | "direct_upi">(paymentsEnabled ? "online" : "direct_upi");
   const [mobileError, setMobileError] = useState<string | null>(null);
   const [utrError, setUtrError] = useState<string | null>(null);
-  const [directSubmitted, setDirectSubmitted] = useState<{ orderId: string; utr: string } | null>(null);
+  const [directSubmitted, setDirectSubmitted] = useState<{ orderId: string; utr: string | null } | null>(null);
   const [directQrData, setDirectQrData] = useState<string | null>(null);
   const [upi, setUpi] = useState<{ intent: string; qr: string | null } | null>(null);
   const [pending, start] = useTransition();
@@ -145,7 +145,7 @@ export function BillingPlans({
       }
       setUtrError(null);
       setDirectSubmitted(res.data);
-      toast.success("Payment proof submitted! Your plan activates after verification.");
+      toast.success("Marked as paid! Your plan activates after quick verification.");
     });
   }
 
@@ -254,7 +254,7 @@ export function BillingPlans({
         title={checkoutPlan ? `${checkoutPlan.name}, ${intervalInfo(interval).title}` : ""}
         description={
           method === "direct_upi"
-            ? "Scan the QR code or pay to our UPI ID, then submit your UTR number."
+            ? "Scan the QR code or pay to the UPI ID, then click I have paid."
             : "Pay by UPI through our payment partner."
         }
       >
@@ -274,9 +274,15 @@ export function BillingPlans({
             {method === "direct_upi" && directUpi ? (
               directSubmitted ? (
                 <div className="grid gap-4 text-center">
-                  <Alert tone="success" title="Payment proof submitted">
-                    Order <strong>{directSubmitted.orderId}</strong> (UTR <strong>{directSubmitted.utr}</strong>) is awaiting
-                    verification. Your plan activates as soon as we confirm the payment in our bank/UPI app.
+                  <Alert tone="success" title="Payment recorded — awaiting confirmation">
+                    Order <strong>{directSubmitted.orderId}</strong>
+                    {directSubmitted.utr ? (
+                      <>
+                        {" "}
+                        (Ref <strong>{directSubmitted.utr}</strong>)
+                      </>
+                    ) : null}{" "}
+                    has been received. Your plan activates as soon as we confirm the payment.
                   </Alert>
                   <div className="flex justify-end">
                     <Button type="button" onClick={() => setCheckoutPlan(null)}>
@@ -306,8 +312,10 @@ export function BillingPlans({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={directUpi.qrUrl}
-                        alt="Vaakil AI UPI QR code"
-                        className="h-auto w-64 rounded-lg border border-border bg-white p-1.5 object-contain"
+                        alt="UPI payment QR code"
+                        width={224}
+                        height={224}
+                        className="rounded-lg border border-border bg-white p-2 object-contain"
                       />
                     ) : directQrData ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -345,12 +353,12 @@ export function BillingPlans({
                   </div>
 
                   <Field
-                    label="12-digit UTR / UPI reference number"
+                    label="UTR / Reference number (optional)"
                     htmlFor="utr"
-                    hint="After paying, copy the UTR / Transaction Ref ID from GPay, PhonePe, or Paytm."
+                    hint="Optional — helps us confirm your payment faster."
                     error={utrError}
                   >
-                    <Input id="utr" name="utr" inputMode="text" autoComplete="off" placeholder="e.g. 435612345678" required />
+                    <Input id="utr" name="utr" inputMode="text" autoComplete="off" placeholder="Optional" />
                   </Field>
 
                   <div className="flex justify-end gap-2">
@@ -359,7 +367,7 @@ export function BillingPlans({
                     </Button>
                     <Button type="submit" disabled={pending}>
                       {pending ? <Loader2 className="animate-spin" /> : <Check />}
-                      Submit payment proof
+                      I have paid
                     </Button>
                   </div>
                 </form>
