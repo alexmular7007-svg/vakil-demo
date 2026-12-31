@@ -12,7 +12,8 @@ export function buildDirectUpiIntent(input: {
     cu: "INR",
   });
   if (input.note) params.set("tn", input.note.slice(0, 60));
-  return `upi://pay?${params.toString()}`;
+  // UPI apps expect %20, and some show the form-style "+" literally in the payee name.
+  return `upi://pay?${params.toString().replace(/\+/g, "%20")}`;
 }
 
 export type DirectUpiConfig = {
